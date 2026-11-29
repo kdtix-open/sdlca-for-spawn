@@ -89,7 +89,11 @@ class MainTests(unittest.TestCase):
         self.assertIn("/tmp/<name>.png 60 --spot", out)  # the longer first wait goes after the picture name
         self.assertIn("Keep generated files", out)
         self.assertIn("outside the clone", out)
-        self.assertIn('only status words you may write are "doing", "try" and "blocked"', out)
+        self.assertIn('Status words you may write: "doing", "try", "blocked"', out)
+        self.assertIn("Tick each step as soon as its change is pushed", out)  # not after the look: a step that is pushed is done
+        self.assertIn("after two tries? Do not push try: push blocked", out)
+        self.assertIn("Never guess: push blocked", out)
+        self.assertIn("guild-cards/queue-<you>.md", out)  # the queue bell: read the file, work top-down, one at a time
         self.assertIn("SAW (clearly visible)", out)
         self.assertIn("DID NOT LOOK AT", out)
         with open(os.path.join(helpers.ROOT, "lib", "shot.mjs"), encoding="utf-8") as handle:

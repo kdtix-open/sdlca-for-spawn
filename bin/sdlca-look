@@ -234,13 +234,24 @@ except (OSError, ValueError) as error:
 spots = data.get("spots") if isinstance(data, dict) and isinstance(data.get("spots"), list) else [data]
 def number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and abs(value) < 1000 and value == value
+def point(value):
+    return isinstance(value, dict) and all(number(value.get(k)) for k in "xyz")
+# Two shapes of spot: the older one (x, y, z are the feet and face is the point), and a Try Walk pin (stand is the feet; the point to look at
+# is face, or aimAt, or for a crosshair pin its own x, y, z).
 for spot in spots:
-    face = spot.get("face") if isinstance(spot, dict) else None
-    if isinstance(face, dict) and all(number(spot.get(k)) for k in "xyz") and all(number(face.get(k)) for k in "xyz"):
-        print("%.3f,%.3f,%.3f %.3f,%.3f,%.3f" % (spot["x"], spot["y"], spot["z"], face["x"], face["y"], face["z"]))
+    if not isinstance(spot, dict):
+        continue
+    if point(spot.get("stand")):
+        feet = spot["stand"]
+        face = spot["face"] if point(spot.get("face")) else spot["aimAt"] if point(spot.get("aimAt")) else spot if spot.get("kind") == "crosshair" and point(spot) else None
+    else:
+        feet = spot if point(spot) else None
+        face = spot["face"] if point(spot.get("face")) else None
+    if feet and face:
+        print("%.3f,%.3f,%.3f %.3f,%.3f,%.3f" % (feet["x"], feet["y"], feet["z"], face["x"], face["y"], face["z"]))
         break
 else:
-    sys.exit("no spot with a face point (x, y, z and face {x, y, z}, numbers within 999) in it")'
+    sys.exit("no spot with a place to stand and a point to look at (x, y, z and face {x, y, z}, or stand {x, y, z} with face, aimAt or a crosshair x, y, z; numbers within 999) in it")'
   SPOT_OUT="$(python3 -I -B -c "$SPOT_PY" "$SPOT" 2>&1)" || die "--spot: $SPOT_OUT"
   AT="${SPOT_OUT%% *}" FACE="${SPOT_OUT##* }"
 fi

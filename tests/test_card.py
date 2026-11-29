@@ -82,11 +82,23 @@ class CardTests(unittest.TestCase):
         self.assertNotIn("reason", final)
         self.assertNotIn("warning", result.stdout)
 
-    def test_a_try_with_open_steps_warns(self):
+    def test_a_try_with_open_steps_is_refused_unless_all_done_is_said(self):
         self.start()
         result = self.card("45", "try", "--line", "x")
-        self.assertEqual(result.returncode, 0)
-        self.assertIn("warning: not every step is marked done", result.stdout)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not marked done", result.stderr)
+        self.assertEqual(self.read()["status"], "doing")
+        result = self.card("45", "try", "--line", "x", "--all-done")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([s["done"] for s in self.read()["steps"]], [True, True])
+
+    def test_a_try_sends_the_whole_list_with_every_step_done(self):
+        self.start()
+        self.card("45", "step-done", "1")
+        self.card("45", "step-done", "2")
+        self.assertEqual(self.card("45", "try", "--line", "x").returncode, 0)
+        final = self.read()
+        self.assertEqual((final["status"], [s["done"] for s in final["steps"]]), ("try", [True, True]))
 
     def test_the_boards_limits_are_enforced_by_refusing(self):
         for args in (("doing", "--step", "x" * 121), ("doing", "--step", "a", "--eta", "e" * 41), ("doing"), ("doing", "--step", ""),
@@ -119,7 +131,7 @@ class CardTests(unittest.TestCase):
         with open(os.path.join(self.clone, "guild-cards", "45.spot.json"), "w") as handle:
             json.dump({"x": 1.2, "y": 23.57, "z": -8.79, "face": {"x": 1.6, "y": 24.4, "z": -11.3}, "target": "scene/lantern", "n": "lantern spot"}, handle)
         self.start()
-        self.assertEqual(self.card("45", "try", "--line", "see it", "--spot-file", "guild-cards/45.spot.json").returncode, 0)
+        self.assertEqual(self.card("45", "try", "--line", "see it", "--spot-file", "guild-cards/45.spot.json", "--all-done").returncode, 0)
         spot = self.read()["spots"][0]
         self.assertEqual((spot["x"], spot["n"], spot["target"]), (1.2, "lantern spot", "scene/lantern"))
         outside = os.path.join(self.tmp, "outside.json")
@@ -127,6 +139,19 @@ class CardTests(unittest.TestCase):
             json.dump({"x": 1, "y": 1, "z": 1}, handle)
         for rel in ("../outside.json", outside):
             self.assertEqual(self.card("45", "try", "--line", "x", "--spot-file", rel).returncode, 1, rel)
+
+    def test_a_crosshair_pin_gives_the_stand_point_and_the_aimed_point(self):
+        os.makedirs(os.path.join(self.clone, "guild-cards"))
+        with open(os.path.join(self.clone, "guild-cards", "53.spot.json"), "w") as handle:
+            json.dump({"name": "the bottom second shelf", "kind": "crosshair", "x": -2.86, "y": 24.85, "z": 0.57, "stand": {"x": -2, "y": 24.02, "z": 0.97},
+                       "aimAt": {"x": -2.86, "y": 24.85, "z": 0.57}, "target": "home-root/furniture-shelf-0"}, handle)
+        self.assertEqual(self.card("53", "doing", "--step", "move it").returncode, 0)
+        result = self.card("53", "try", "--line", "see the vase", "--spot-file", "guild-cards/53.spot.json", "--all-done")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        spot = self.read("53")["spots"][0]
+        self.assertEqual((spot["x"], spot["y"], spot["z"]), (-2, 24.02, 0.97))
+        self.assertEqual(spot["face"], {"x": -2.86, "y": 24.85, "z": 0.57})
+        self.assertEqual(spot["n"], "the bottom second shelf")
 
     def test_it_will_not_write_through_a_link_or_read_a_broken_file(self):
         os.makedirs(os.path.join(self.clone, "guild-cards"))

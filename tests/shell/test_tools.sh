@@ -900,6 +900,22 @@ JSON
 : > "$SHIM_LOG"
 look @alice/game-1 "$TMP/pin.png" 2 --spot "$TMP/pin.json" > /dev/null 2>&1; check "  a real pin file from the world works as it is" test $? -eq 0
 check "    and gave the feet and the face point" grep -Eq "^BUN: .*/shot\.png 2 - - look[0-9]+ 0\.500,24\.000,-1\.300 0\.590,25\.460,-0\.350 0 0\$" "$SHIM_LOG"
+# A crosshair pin (a world of the owner's, 2026-11-29, card #53): stand is the feet, x/y/z is the aimed point, there is no face key.
+cat > "$TMP/crosshair.json" << 'JSON'
+{ "card": 53, "name": "the bottom second shelf", "kind": "crosshair", "x": -2.86, "y": 24.85, "z": 0.57,
+  "stand": { "x": -2, "y": 24.02, "z": 0.97 }, "eye": { "x": -2, "y": 25.62, "z": 0.97 }, "look": { "yaw": 65.3, "pitch": -40.9 },
+  "target": "home-root/furniture-shelf-0", "aimAt": { "x": -2.86, "y": 24.85, "z": 0.57 } }
+JSON
+: > "$SHIM_LOG"
+look @alice/game-1 "$TMP/cross.png" 2 --spot "$TMP/crosshair.json" > /dev/null 2>&1; check "  a crosshair pin (stand, aimAt, no face) works" test $? -eq 0
+check "    and gave the stand point as feet and the aimed point as the face" grep -Eq "^BUN: .*/shot\.png 2 - - look[0-9]+ -2\.000,24\.020,0\.970 -2\.860,24\.850,0\.570 0 0\$" "$SHIM_LOG"
+printf '%s' '{"kind":"crosshair","x":-2.86,"y":24.85,"z":0.57,"stand":{"x":-2,"y":24.02,"z":0.97}}' > "$TMP/cross2.json"
+: > "$SHIM_LOG"
+look @alice/game-1 "$TMP/cross2.png" 2 --spot "$TMP/cross2.json" > /dev/null 2>&1; check "  a crosshair pin with only x,y,z and stand works" test $? -eq 0
+printf '%s' '{"kind":"stand","x":-2.86,"y":24.85,"z":0.57,"stand":{"x":-2,"y":24.02,"z":0.97}}' > "$TMP/cross3.json"
+: > "$SHIM_LOG"
+look @alice/game-1 "$TMP/cross3.png" 2 --spot "$TMP/cross3.json" > /dev/null 2>&1; rc=$?
+check "  a stand pin with no face and no aimed point is refused" bash -c "test $rc -ne 0 && ! grep -q 'client join' '$SHIM_LOG'"
 printf '%s' '{"spots":[{"x":1,"y":24,"z":2}]}' > "$TMP/noface.json"
 printf '%s' '{"spots":[{"x":1e9,"y":24,"z":2,"face":{"x":0,"y":0,"z":0}}]}' > "$TMP/huge.json"
 printf '%s' '{"spots":[{"x":"1","y":24,"z":2,"face":{"x":0,"y":0,"z":0}}]}' > "$TMP/text.json"

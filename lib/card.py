@@ -50,8 +50,8 @@ def parse(args, flags, repeat=()):
     opts, rest, i = {}, [], 0
     while i < len(args):
         a = args[i]
-        if a == "--push":
-            opts["push"] = True
+        if a in ("--push", "--all-done"):
+            opts[a[2:]] = True
             i += 1
         elif a.startswith("--"):
             name = a[2:]
@@ -136,11 +136,22 @@ def spot_from_file(clone, rel):
     if not full.startswith(os.path.realpath(clone) + os.sep) or not os.path.isfile(full):
         raise CardError("--spot-file must be a file inside the clone")
     data = read_card(full)
+
+    def pt(v):
+        return isinstance(v, dict) and all(isinstance(v.get(k), (int, float)) and not isinstance(v.get(k), bool) for k in "xyz")
+
     spot = {}
-    for key in ("x", "y", "z"):
-        if not isinstance(data.get(key), (int, float)):
-            raise CardError("%s has no number %s" % (rel, key))
-        spot[key] = data[key]
+    if pt(data.get("stand")):  # a Try Walk pin: stand is the feet; the point to look at is face, aimAt, or a crosshair pin's own x, y, z
+        feet = data["stand"]
+        face = data["face"] if pt(data.get("face")) else data["aimAt"] if pt(data.get("aimAt")) else data if data.get("kind") == "crosshair" and pt(data) else None
+        if face is None:
+            raise CardError("%s has a place to stand but no point to look at" % rel)
+        spot.update({k: feet[k] for k in "xyz"})
+        spot["face"] = {k: face[k] for k in "xyz"}
+    else:
+        if not pt(data):
+            raise CardError("%s has no x, y, z" % rel)
+        spot.update({k: data[k] for k in "xyz"})
     for key in ("face", "stand", "eye"):
         v = data.get(key)
         if isinstance(v, dict) and all(isinstance(v.get(k), (int, float)) for k in "xyz"):
@@ -152,7 +163,8 @@ def spot_from_file(clone, rel):
             spot[key] = data[key][:200]
     if data.get("aim"):
         spot["aim"] = 1
-    spot["n"] = text(data.get("n") if isinstance(data.get("n"), str) else "spot", "spot_name")
+    label = data.get("n") if isinstance(data.get("n"), str) else data.get("name") if isinstance(data.get("name"), str) else "spot"
+    spot["n"] = text(label[:28], "spot_name")
     spot["do"] = text(data.get("do") if isinstance(data.get("do"), str) else "", "spot_do")
     return spot
 
@@ -226,10 +238,15 @@ def run(argv):
             spots.append(spot)
         if spots:
             card["spots"] = spots[:MAX_SPOTS]
+        steps = steps_of(card)
+        open_steps = [s["t"] for s in steps if not s["done"]]
+        if open_steps and not o.get("all-done"):
+            raise CardError("%d step(s) are not marked done (%s). The board flags a card sent to proof with unticked steps. Tick each with "
+                            "`step-done`, or pass --all-done if every one is really finished." % (len(open_steps), "; ".join(open_steps)))
+        if steps:
+            card["steps"] = [{"t": s["t"], "done": True} for s in steps]  # the whole list, every step done, in the same push as try
         card["status"], card["by"] = "try", by
         card.pop("blockedBy", None), card.pop("reason", None), card.pop("unblock", None)
-        if any(not s["done"] for s in steps_of(card)):
-            print("warning: not every step is marked done (sdlca-card ... step-done), so the card's bar will not be full")
     elif verb == "blocked":
         o, extra = parse(rest, {"reason", "by", "unblock"})
         push = bool(o.get("push"))

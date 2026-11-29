@@ -15,3 +15,6 @@ the world's guide (SDLCA_WORLD_GUIDES), not from the kit. This outline is only t
 - Each finished step: `... step-done "<step>" --push`. Done and looked at: `... try --line "..." --note "..." --spot-file guild-cards/<n>.spot.json --push`.
 - Stuck: `... blocked --by "..." --reason "..." --unblock "..." --push`; push `doing` again when free.
 - The tool refuses `try` or `blocked` unless the card file already says `doing`, and refuses text over the board's limits.
+
+## The queue bell
+The job board's bell (the owner presses it) sends one chat line, from the owner's builder body, such as `@@you 2 cards waiting: #53 new, #54 -> start /guildwork-work 53. list: guild-cards/queue-<you>.md`, and writes that file: the cards in the order to work them (a new note or a sent-back card first, then On the Anvil, then Posted, then Blocked; Awaiting Proof and Chronicled cards are not listed). Read the file, then take the cards top-down, ONE at a time: read `guild-cards/<n>.notes.md`, push `doing` with steps, build, look, tick the steps, push `try` with a note. Do not batch the pushes. A push with a `note` clears the card's "new note" mark.
