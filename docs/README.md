@@ -9,6 +9,7 @@ The kit is an unofficial community project. It is not made, reviewed or supporte
 - [Getting started](getting-started.md): from nothing to a first reply from your agent, about 15 minutes if Bun, git and your agent tool are already installed and signed in and you are comfortable in a terminal. It also shows how to remove everything again.
 - [Configuration](configuration.md): settings, files and example agent commands.
 - [Operations](operations.md): logs, upgrades and troubleshooting, plus housekeeping and health (`sdlca-doctor`, `sdlca-status`, `sdlca-replay`, `sdlca-maint`) and what to do after a power cut.
+- [Tested with](tested-with.md): the real world and mods the kit has been run against, the exact setup, and what did not work.
 - [Optional extensions](extensions.md) and [a setup walkthrough for four tools](optional-tools.md): the framework for tools and MCP servers that live outside the kit.
 - [Observability](observability.md): where a turn spent its time, with `sdlca-trace`.
 - [Looking at a world](looking-at-a-world.md): day zero and day n+1 for `sdlca-look`, the resident eye (`/spawn`), aiming, `sdlca-trace` and `sdlca-asset`. [Operations](operations.md#moving-a-guild-card) covers `sdlca-card`, the Guild card file tool.
@@ -76,6 +77,7 @@ The kit is an unofficial community project. It is not made, reviewed or supporte
 | [getting-started.md](getting-started.md) | Prerequisites, install, first account, agent command, listener, a first message and removal. |
 | [configuration.md](configuration.md) | Every environment variable, every file in the runtime home, the allowlist, the world registry and the prompt override. |
 | [operations.md](operations.md) | Running the listener, logs, upgrades, replay, troubleshooting, rotating a token, backups and uninstalling. |
+| [tested-with.md](tested-with.md) | What was run for real (Guildwork and A Few Screws Loose in the maintainer's world), the setup used, and the limits found. |
 | [extensions.md](extensions.md) | The extension framework: manifest, keys, `sdlca-ext`, writing one for the community. |
 | [optional-tools.md](optional-tools.md) | Setup walkthrough for Tripo, Customuse, Playwright MCP and Context7, and how to upgrade Playwright MCP. |
 | [observability.md](observability.md) | The trace file, `sdlca-trace`, and a root-cause routine for a slow turn. |

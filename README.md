@@ -23,8 +23,12 @@ This is early software. Nothing has been released yet (the first release is plan
 | Linux with systemd user services. Tested on Ubuntu 26.04 under WSL2 | macOS service support (launchd, macOS's service manager) |
 | A screenshot of a world with `sdlca-look`, with the camera aimed (`--yaw`, `--pitch`, `--at`, `--face`, `--spot`) and a resident eye (the owner sends `/spawn` and the agent's body stays in the world; `/leave` ends it). The tests use a stand-in client and browser; the maintainers have also taken real screenshots, see [Looking at a world](docs/looking-at-a-world.md) | |
 | Health and housekeeping: `sdlca-doctor` checks one account, `sdlca-status` shows each listener and when the machine started, `sdlca-replay` runs a kept failed event again, and `sdlca-maint` (a daily timer) rotates logs; `sdlca-trace` shows where a turn spent its time, `sdlca-asset` carries a finished model into a world and `sdlca-ext` manages optional extensions; see [Operations](docs/operations.md) | |
+| Guild cards: `sdlca-card` writes a world's card file with the board's limits and refuses a card that skips a step; a sender allowed in one world only (`sdlca-allow spawn add-world`); `sdlca-asset` uploads a finished model. Tested in a real world, see [Tested with](docs/tested-with.md) | Making a card from a chat ask (the world's mod does that today) |
+| Optional extensions: `sdlca-ext` adds outside tools and MCP servers from folders you install (the kit ships none), with keys kept per account | A shared index of community extensions |
 | A body for an agent, made from a picture of your own with `sdlca-body` (a dry run unless you add `--apply`; the tests use a stand-in Spawn) | A face for the agent (a small picture, which Spawn's API lets an agent set) |
 | Lint, tests and continuous integration (CI) on every change. Sign-offs are checked by hand | An automatic check of the Developer Certificate of Origin (DCO) sign-off |
+
+Real runs: the kit is tested against a world built with two unpublished mods, Guildwork and A Few Screws Loose, on **Spawn 6**. Spawn 7 is out and has not been tested. [Tested with](docs/tested-with.md) says what worked, what did not, and the exact setup used.
 
 The table shows the main planned items. The [roadmap](docs/community/roadmap.md) has the full list and tracks it. No dates are promised.
 

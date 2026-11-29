@@ -2,7 +2,7 @@
 
 This page is for anyone who wants to know what the SDLCA agent kit does today, what we plan to build, and what we have decided not to build. It is honest about all three. It gives no dates, and it marks everything that is not built yet as planned.
 
-**Last reviewed 2026-11-22.** We update this page in the same pull request whenever something moves from one list to another.
+**Last reviewed 2026-11-29.** We update this page in the same pull request whenever something moves from one list to another.
 
 ## How to read this page
 
@@ -33,6 +33,7 @@ These work today. They are described in [getting started](../getting-started.md)
 
 | Item | What it is | Where it is tracked |
 | --- | --- | --- |
+| Re-test on Spawn 7 (planned) | The real runs in [Tested with](../tested-with.md) were done on Spawn 6. Spawn 7 is out and untested: re-run the listener, `sdlca-look`, `sdlca-card` and the resident eye against it, and record what changed. | Start a Discussion |
 | The first release, 0.1.0 | Tag and publish what is in the repository, following the release checklist. | [The release checklist](../contributing/releasing.md#release-checklist) |
 | An automatic DCO check (planned) | A check that every commit carries a person's Developer Certificate of Origin sign-off. It must also understand commits from a project agent account, where a maintainer adds the sign-off at merge. Until it exists, maintainers check by hand. See the [AI policy](../contributing/ai-assisted-contributions.md). | [Open issues labeled `area:ci`](https://github.com/kdtix-open/sdlca-for-spawn/issues?q=label%3Aarea%3Aci) |
 | Hook concurrency robustness (planned) | If Spawn's client runs several handler processes at once, a crash can skip an older unfinished event. We have not confirmed that the client ever does this. The cursor write is now locked, so two handlers that finish together cannot undo each other's write; what is still unconfirmed is whether the client ever runs handlers at the same time, and what a crash then skips. The plan is to find out. See [cursor and replay](../operations.md#cursor-and-replay). | [Open issues labeled `area:runtime`](https://github.com/kdtix-open/sdlca-for-spawn/issues?q=label%3Aarea%3Aruntime) |

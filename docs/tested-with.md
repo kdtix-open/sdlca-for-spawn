@@ -1,0 +1,80 @@
+# Tested with: the Guildwork and A Few Screws Loose mods
+
+This page says what the kit has been run against for real, and the exact setup that was used, so that you can compare your own. The kit's automated tests use stand-ins for Spawn. The real runs below (on Spawn 6, see the next section) were done by the project's maintainer in one world, and everything on this page marks what was seen working and what was not. The kit is unofficial: Spawn did not review this page, and neither mod is Spawn's.
+
+## Which Spawn version
+
+Everything on this page was run against **Spawn 6**. Spawn 7 has been released since, and the kit has **not** been tested with it. Treat a result on Spawn 7 as unknown until it is re-run: the client's output formats, the world's agent docs and the card/pin behavior are the parts most likely to differ. The kit reads Spawn's own client output (`where`, `players`, `join`), so a changed format shows up first as a look that cannot read the body's position. If you try it on Spawn 7, tell us what you see.
+
+## The test bed
+
+- **The world:** `@lanthief/game-1`, a world of the maintainer's called The First Den, with an agent account `@@sdlca_spawn` linked to its owner.
+- **Two mods, not published yet:** *Guildwork* (a Guild job board with cards, a Try Walk where a person proves finished work, card files, spot pins and a queue bell) and *A Few Screws Loose* (the den's twin robot, which plays short skits when the agent's cards move). The world's builder wrote both with the maintainer. They are named here only as the use case the kit is tested against. When they are published, their pages will be linked here. The kit does not need them and ships none of their code, art or text.
+- **What the mods gave the kit:** a real card loop to train an agent on (Posted, On the Anvil, Awaiting Proof, Blocked), card files the agent can write without a live-script tool (`guild-cards/<n>.json`, read back by the board within seconds), a notes file and a spot file per card, and a bell that sends the agent one chat line and a queue file. Several of the kit's commands exist because of what this world needed: `sdlca-card`, `--spot` for `sdlca-look`, the resident eye, and `sdlca-trace`.
+
+## What was run for real, and when
+
+Dates are 2026-11-19 to 2026-11-29. "Seen" means the maintainer or the world's builder saw it in the running game.
+
+| What | Result |
+| --- | --- |
+| Chat to agent to a pushed change in the world's git (a bench, a vase move, name plates on a box) | Worked many times. Seen in the running game. |
+| `/spawn` and `/leave`: the agent's body stays in the world for a time (the resident eye) | Worked. A look then attaches to the resident body in a fraction of a second. |
+| `sdlca-look` with `--at` and `--face` (stand at world metres, aim at a point), and `--spot` from a Try Walk pin file, including a crosshair pin | Worked. The body stood within about 0.4 m of the asked spot, or exactly; the aim reached the asked yaw within 3 degrees in most runs. See the limits below. |
+| `sdlca-card` (`doing`, `step-done`, `try`, `blocked`) moving real cards | Reported working by the maintainer on 2026-11-29. Card #53 (move a vase to a shelf) was the first run with the finished tool. |
+| The board's queue bell and `guild-cards/queue-<agent>.md` | Built by the world's builder; the kit's side (read the file, work top-down, one card at a time) is in the prompt. Not confirmed on screen at the time of writing. |
+| Body skits from card pushes (A Few Screws Loose) | Seen by the maintainer. |
+| `sdlca-trace` timing of a turn | A card-fix ask took 858.8 s with four cold looks, and 244.8 s with the resident eye (71% less). See [Observability](observability.md). |
+| Optional extensions (Tripo, Customuse, Playwright MCP, Context7) | Validated and enabled for the account. A real model generation, a Customuse call and a Playwright page through the agent were not run when this page was written. |
+| `sdlca-asset` (upload a finished model) | Tested against a stand-in Spawn. A first real upload was planned and has not been recorded here. |
+
+## The setup that was used
+
+The machine: Ubuntu 26.04 under WSL2 on Windows, with the kit's units as systemd user services (`loginctl enable-linger` on). After a Windows reboot WSL does not start by itself, so the listeners stay down until something starts it; `sdlca-doctor` prints the Windows-side fix.
+
+The agent's account settings (`accounts/<account>/env`), with placeholders for the parts that are yours. The values below are the ones that were run:
+
+```bash
+OWNER=<owner>
+SPAWN_USERNAME=<agent username>
+SPAWN_TOKEN_FILE=/home/<you>/.sdlca/spawn/accounts/<account>/token
+SDLCA_CREDENTIALS_FILE=/home/<you>/.sdlca/spawn/accounts/<account>/credentials.env
+SDLCA_MCP_FILE=/home/<you>/.sdlca/spawn/accounts/<account>/mcp.json
+PATH=/home/<you>/.nvm/versions/node/<version>/bin:$PATH   # so the service finds node, npx and the tripo CLI
+SDLCA_AGENT_CMD='claude -p --setting-sources user --permission-mode acceptEdits \
+  --mcp-config $SDLCA_MCP_FILE --strict-mcp-config --allowedTools \
+  "Read(//tmp/*.png)" "Glob" "Grep" "Bash(git *)" "Bash(spawn *)" \
+  "Bash($SDLCA_CODE_DIR/bin/sdlca-say *)" "Bash($SDLCA_CODE_DIR/bin/sdlca-api *)" \
+  "Bash($SDLCA_CODE_DIR/bin/sdlca-look *)" "Bash($SDLCA_CODE_DIR/bin/sdlca-card *)" \
+  "Bash($SDLCA_CODE_DIR/bin/sdlca-ext run <account> tripo -- tripo *)" \
+  "mcp__customuse" "mcp__playwright" "mcp__context7"'
+```
+
+(In the real file the `SDLCA_AGENT_CMD` value is one line.) Notes on it:
+
+- `--setting-sources user` keeps a world's own hooks and MCP servers from running. Quote every rule that has a space or a bracket, because the handler runs the command with `bash -c`.
+- The agent is not given `cat`, `sed`, heredocs or `env`. It writes files with Claude Code's Edit and Write tools. That keeps it from reading account files, and it means shell refusals show up in its "Handler notes".
+- `Bash(git *)` and `Bash(spawn *)` are wide. They are what this test bed ran; read the [security model](security-model.md) before you copy them.
+- Also suggested, not part of the list above: `"Bash($SDLCA_CODE_DIR/bin/sdlca-asset *)"` for model uploads, `"Bash(node --check *)"` for a syntax check, and `"Agent"` for the optional builder, looker and card-keeper fan-out trial (it adds model calls, so measure it with `sdlca-trace --compare` first).
+- Four extensions were enabled for the account with `sdlca-ext enable` and checked with `sdlca-ext check`; see [Optional tools](optional-tools.md). They are the maintainer's own folders under `~/.sdlca/spawn/extensions/`, not part of the kit.
+
+Look settings that worked, found by running them (set them in the account's `env` if you want them as defaults):
+
+- Software renderer, 1280 by 720: `SDLCA_LOOK_RENDER=cpu SDLCA_LOOK_WIDTH=1280 SDLCA_LOOK_HEIGHT=720`, with a first wait of 60 seconds and `SDLCA_LOOK_TIMEOUT=420`. A look takes 90 to 110 seconds.
+- The graphics card at 1920 by 1080 (`SDLCA_LOOK_RENDER=gpu`) made no picture in 6.5 minutes on this machine. Do not use it here.
+
+The world's side, in the world's git (the mods write these; the kit only reads them): `guild-cards/<n>.json`, `<n>.notes.md`, `<n>.spot.json` and `queue-<agent>.md`, and a short `docs/agents.md` that tells the agent the order of a card (doing first, then try).
+
+## What did not work, or only partly
+
+- **Pictures from the software renderer are low detail.** The page draws at a low internal scale and enlarges it, so edges are blocky and small text is hard to read. A bigger frame helps a little. The agent is told to report what it saw, what it could not tell and what it did not look at.
+- **A look can face the wrong way.** Aiming is done with mouse moves under the pointer lock, and the page is only so wide, so a turn of more than about 170 degrees is made from the edge. When the aim is not reached the tool now says so on its error output.
+- **Walls missing in some pictures.** In several pictures the den's walls were not drawn and the valley showed through. Whether that is the renderer or the world's generated geometry is not settled.
+- **A card can sit On the Anvil.** If the agent cannot look from the spot, it does not move the card on. It now pushes `blocked` after two failed looks. Before the `sdlca-card` tool existed, an agent pushed `try` straight from Posted and the board stamped the card.
+- **A mistyped handle is not a mention.** A card assigned to a name with a typo sends a ping that never reaches the agent; the kit only wakes on the agent's exact handle.
+
+## Keeping this page honest
+
+When you run the kit against a mod or a world of your own, tell us what worked and what did not through the [feedback channels](community/feedback-and-ideas.md). Do not post tokens, join codes or other credentials.
+
+Unofficial community project, not affiliated with Spawn. Licensed under Apache-2.0.
