@@ -1,6 +1,6 @@
 # Optional tools: a setup walkthrough
 
-This page shows the [extension framework](extensions.md) with four real tools: Tripo, Customuse, Playwright MCP and Context7. They are examples. None of them ships with the kit, the kit does not endorse them, and the extension folders for them are yours to write (the [extensions page](extensions.md#writing-an-extension-for-the-community) says how). The examples use the account `lanthief` and the kit in `~/repos/kdtix-open/spawn`. Replace both with yours. Do not paste any key into a chat.
+This page shows the [extension framework](extensions.md) with four real tools: Tripo, Customuse, Playwright MCP and Context7. They are examples. None of them ships with the kit, the kit does not endorse them, and the extension folders for them are yours to write (the [extensions page](extensions.md#writing-an-extension-for-the-community) says how). The examples use the account `alice` and the kit in `~/repos/kdtix-open/spawn`. Replace both with yours. Do not paste any key into a chat.
 
 What was run for real on 2026-11-21 is the folder validation and the handler tests. What was not run: a Tripo model, a Customuse call, and a Playwright page, through an agent. The page says so where it matters.
 
@@ -18,7 +18,7 @@ What was run for real on 2026-11-21 is the folder validation and the handler tes
 Each account has its own folder, so each agent can have its own keys.
 
 ```
-~/.sdlca/spawn/accounts/lanthief/
+~/.sdlca/spawn/accounts/alice/
   env                       the account's settings (mode 0600)
   extensions                the names of the extensions that are on, one per line
   credentials.d/tripo.env   keys for one extension (mode 0600), as NAME='value' lines
@@ -41,8 +41,8 @@ bin/sdlca-ext validate ~/.sdlca/spawn/extensions/tripo
 
 1. In your own shell: `node -v` (20 or later), then `npm install -g tripo-cli`.
 2. Sign in as yourself: `tripo login --region ov --no-wait`. It prints a link and a code. Open the link, approve, and run the command again until it says `logged_in`. Then `tripo doctor`.
-3. `bin/sdlca-ext enable lanthief tripo`, then `bin/sdlca-ext check lanthief`.
-4. Add the rule that `bin/sdlca-ext allow lanthief` prints. It looks like `"Bash($SDLCA_CODE_DIR/bin/sdlca-ext run lanthief tripo -- tripo *)"`. The agent then makes a model with `sdlca-ext run lanthief tripo -- tripo make "a ceramic vase with lilies"`.
+3. `bin/sdlca-ext enable alice tripo`, then `bin/sdlca-ext check alice`.
+4. Add the rule that `bin/sdlca-ext allow alice` prints. It looks like `"Bash($SDLCA_CODE_DIR/bin/sdlca-ext run alice tripo -- tripo *)"`. The agent then makes a model with `sdlca-ext run alice tripo -- tripo make "a ceramic vase with lilies"`.
 5. If the CLI takes a key from the environment, put `TRIPO_API_KEY='...'` in `credentials.d/tripo.env` (check `tripo docs --llm` for the real name). Without one, the CLI uses your sign-in, which the agent can reach because it runs as you.
 
 Each model costs the signed-in Tripo account money. Say so to the people who can ask the agent for one.
@@ -50,8 +50,8 @@ Each model costs the signed-in Tripo account money. Say so to the people who can
 ### Customuse
 
 1. Put `CUSTOMUSE_TOKEN='...'` in `credentials.d/customuse.env`, then `chmod 600` it.
-2. `bin/sdlca-ext enable lanthief customuse`.
-3. `bin/sdlca-ext mcp-config lanthief --write` makes `mcp.json`. It holds `Bearer ${CUSTOMUSE_TOKEN}`, never the token.
+2. `bin/sdlca-ext enable alice customuse`.
+3. `bin/sdlca-ext mcp-config alice --write` makes `mcp.json`. It holds `Bearer ${CUSTOMUSE_TOKEN}`, never the token.
 4. Allow `mcp__customuse` (printed by `allow`) and add `--mcp-config <the mcp.json path> --strict-mcp-config` to `SDLCA_AGENT_CMD`.
 
 If Customuse wants the token without the word `Bearer`, change `headers` in the extension's manifest. The sample at `claude mcp add` in Customuse's text had no `Bearer`; the desktop sample did. We have not found out which the server needs.
@@ -81,8 +81,10 @@ Enable it, write `mcp.json`, and allow `mcp__context7`. It needs no key.
 
 ## Putting it together in the account's settings
 
+`SDLCA_MCP_FILE` below is a name chosen for this example, in the account's own env file. The kit does not read it; only your agent command does, through the shell.
+
 ```bash
-SDLCA_MCP_FILE=/home/you/.sdlca/spawn/accounts/lanthief/mcp.json
+SDLCA_MCP_FILE=/home/you/.sdlca/spawn/accounts/alice/mcp.json
 PATH=/home/you/.nvm/versions/node/v24.16.0/bin:$PATH     # so npx, node and tripo are found under systemd
 SDLCA_AGENT_CMD='claude -p --setting-sources user --permission-mode acceptEdits --mcp-config $SDLCA_MCP_FILE --strict-mcp-config --allowedTools "Read(//tmp/*.png)" "Glob" "Grep" "Bash(git *)" "Bash(spawn *)" "Bash($SDLCA_CODE_DIR/bin/sdlca-say *)" "Bash($SDLCA_CODE_DIR/bin/sdlca-api *)" "Bash($SDLCA_CODE_DIR/bin/sdlca-look *)" <the output of sdlca-ext allow>'
 ```
@@ -93,7 +95,7 @@ Quote every rule that has a space or a bracket, because the handler runs the com
 
 | What you see | What it means |
 | --- | --- |
-| `extension is not valid or its key file is unsafe` in `handler.log` | Run `bin/sdlca-ext list lanthief`. A key file with mode 644 is the usual cause. |
+| `extension is not valid or its key file is unsafe` in `handler.log` | Run `bin/sdlca-ext list alice`. A key file with mode 644 is the usual cause. |
 | `... is not installed or not on PATH` from `check` or `run` | The service's `PATH` lacks the tool. Add its folder to `PATH` in the account's `env`. |
 | An MCP server shows as failed | Run its `npx` line by hand with the same arguments, and read the error. |
 | The agent says it has no such tool | The rule from `allow` is not in `SDLCA_AGENT_CMD`, or `--mcp-config` is missing. |

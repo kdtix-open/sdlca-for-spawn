@@ -30,13 +30,15 @@ if [ "$#" -eq 4 ]; then
 fi
 [ -z "${SDLCA_TURN_ACCOUNT:-}" ] || [ "$ACCOUNT_ARG" = "$SDLCA_TURN_ACCOUNT" ] ||
   die "inside an agent turn only the turn's own account ($SDLCA_TURN_ACCOUNT) may be named"
-[[ "$WORLD" =~ ^@{1,2}[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "the world must look like @owner/world"
+python3 -I -B "$SDLCA_CODE_DIR/lib/addr.py" check "$WORLD" || die "the world must look like @owner/world"
 [[ "$FILE" != -* ]] || die "the model's path must not start with a dash"
 load_account "$ACCOUNT_ARG"
 export SDLCA_ASSET_MODE=1
 # shellcheck disable=SC2086  # APPLY is either empty or one word
 asset_t0="$(now_ms)"
 asset_rc=0
+asset_dry=1
+[ -z "$APPLY" ] || asset_dry=0
 python3 -I -B "$SDLCA_CODE_DIR/lib/body.py" --carry "$FILE" --world "$WORLD" $APPLY || asset_rc=$?
-trace asset.upload dur_ms=$(($(now_ms) - asset_t0)) rc="$asset_rc" bytes="$(stat -c %s -- "$FILE" 2> /dev/null || echo 0)" dry_run="${APPLY:+0}${APPLY:-1}"
+trace asset.upload dur_ms=$(($(now_ms) - asset_t0)) rc="$asset_rc" bytes="$(stat -c %s -- "$FILE" 2> /dev/null || echo 0)" dry_run="$asset_dry"
 exit "$asset_rc"

@@ -4,6 +4,9 @@
 
 usage: sdlca-trace <account> [--last <n>] [--turn <id>] [--json] [--transcripts [<folder>]]
        sdlca-trace <account> --compare [<turn A> <turn B>] [--transcripts [<folder>]] [--json]
+       sdlca-trace <account> --save-baseline <name> [--turn <id>] [--transcripts [<folder>]]
+       sdlca-trace <account> --against <name> [--turn <id>] [--tolerance <percent>] [--transcripts [<folder>]] [--json]
+       sdlca-trace <account> --check [--last <n>]
 
 --compare puts two turns side by side with the difference (B - A); with no ids it takes the last two turns. It is how to see what a change did: run
 the same ask before and after it, then compare.
@@ -13,11 +16,22 @@ Reads the account's trace file (~/.sdlca/spawn/accounts/<account>/trace.jsonl, a
 and what the agent's tools did meanwhile (looks: join, each picture, placing, aiming; chat lines; API calls; uploads). Nothing in the file is a chat
 line, a token or a file's content. --last picks how many of the newest turns to show (default 5); --turn shows one by its id.
 
+--save-baseline keeps the numbers of one turn (default: the newest finished one; only numbers, no text) as ~/.sdlca/spawn/accounts/<account>/baselines/<name>.json,
+so a good turn is not lost when the trace file rotates. --against compares a turn (default: the newest finished one) with it and exits 1 when a number is
+worse than the baseline by more than the tolerance (default 25 percent, and by more than 1 second or 1 count). Both are run by a person, on demand.
+
+--check looks at the newest turns (--last, default 5) and prints one line for each limit that a finished turn went over (the agent ran longer than
+SDLCA_TRACE_AGENT_S, default 600 s; looks took SDLCA_TRACE_LOOK_PCT percent of the agent's time, default 50; a status of 75, 124 or 137; more than one
+blank picture; a wait for the world's lock over SDLCA_TRACE_LOCK_S, default 10 s). It exits 1 when there is a line, 0 when there is none. It posts
+nothing and starts nothing: it is for a person's own cron or shell. The same SDLCA_TRACE_* names (below) set the hint limits.
+
 --transcripts adds what the agent itself did, from Claude Code's own session files (default folder ~/.claude/projects, or SDLCA_AGENT_TRANSCRIPTS):
 for each turn, the time inside each tool and the time left for the model, found by matching the turn's start and end. Only times and tool names are
 read from those files: the text of a conversation is not looked at, and nothing from it is printed. It works only for an agent that is Claude Code.
 
---json prints the same numbers as one JSON object per turn, for a script. The hints are rules of thumb, not a verdict: they name where to look.
+--json prints the same numbers as one JSON object per turn, for a script. The hints are rules of thumb, not a verdict: they name where to look. Their
+limits can be changed with SDLCA_TRACE_LOOK_PCT (50), SDLCA_TRACE_LOCK_S (10), SDLCA_TRACE_REFRESH_S (5), SDLCA_TRACE_PAUSE_S (4), SDLCA_TRACE_OTHER_S (10),
+SDLCA_TRACE_MODEL_PCT (60, with --transcripts) and SDLCA_TRACE_TIMEOUT_PCT (80, of SDLCA_AGENT_TIMEOUT when that is set).
 """
 import collections
 import datetime
@@ -27,13 +41,24 @@ import os
 import re
 import sys
 
-ACCOUNT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}(/[a-z0-9][a-z0-9_-]{0,63})?$")
-BLANK_PICTURE = 20000  # bytes: sdlca-look treats a smaller picture as "the world has not drawn yet"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+import home as kit_home  # noqa: E402
+
+ACCOUNT_RE = kit_home.ACCOUNT_RE
+BLANK_PICTURE = 20000  # bytes: only for old traces; sdlca-look now writes blank=1|0 on look.shot, so the rule lives there
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+STEP_DONE = {"shot.wait": "wait", "shot.place": "place", "shot.aim": "aim", "shot.screenshot": "screenshot"}
+
+
+def limit(name, default):
+    """A hint limit: SDLCA_TRACE_<name> when it is a whole number, else the default."""
+    value = os.environ.get("SDLCA_TRACE_" + name, "")
+    return int(value) if value.isdigit() else default
 
 
 def load(path):
     records = []
-    for name in (path + ".1", path):
+    for name in (path + ".2", path + ".1", path):
         try:
             with open(name, encoding="utf-8", errors="replace") as handle:
                 for line in handle:
@@ -67,13 +92,17 @@ def summarize(turn_id, events):
     out["started"] = datetime.datetime.fromtimestamp((start or events[0])["ts"] / 1000).strftime("%Y-%m-%d %H:%M:%S")
     out["kind"] = (start or {}).get("kind", "")
     out["world"] = (start or {}).get("world", "")
+    out["complete"] = end is not None
     out["total_ms"] = (end or {}).get("total_ms")
+    out["turn_status"] = (end or {}).get("status")
     out["lock_wait_ms"] = (first(events, "lock.acquired") or {}).get("wait_ms")
     out["refresh_ms"] = (first(events, "refresh") or {}).get("dur_ms")
+    out["refresh_status"] = (first(events, "refresh") or {}).get("status")
     out["agent_ms"] = (agent or {}).get("dur_ms")
     out["agent_rc"] = (agent or {}).get("rc")
     out["agent_start_ts"] = (first(events, "agent.start") or {}).get("ts")
     out["agent_end_ts"] = (agent or {}).get("ts")
+    out["cwd_key"] = (first(events, "agent.start") or {}).get("cwd_key")
     spans = collections.OrderedDict()
 
     def add(name, ms):
@@ -86,10 +115,14 @@ def summarize(turn_id, events):
     for e in looks:
         add("look (whole)", e.get("total_ms"))
     for e in events:
-        if e["ev"] == "look.join":
+        if e["ev"] == "look.start":
+            add("  look: wait for the look lock", e.get("lock_wait_ms"))
+        elif e["ev"] == "look.join":
             add("  look: join the world", e.get("dur_ms"))
         elif e["ev"] == "look.attach":
             add("  look: attach to the resident body", e.get("dur_ms"))
+        elif e["ev"] == "look.attach_failed":
+            add("  look: failed attach (then a cold join)", e.get("dur_ms"))
         elif e["ev"] == "look.shot":
             add("  look: picture attempts", e.get("dur_ms"))
         elif e["ev"] == "shot.place":
@@ -106,96 +139,222 @@ def summarize(turn_id, events):
             add("API calls (sdlca-api)", e.get("dur_ms"))
         elif e["ev"] == "asset.upload":
             add("upload (sdlca-asset)", e.get("dur_ms"))
+        elif e["ev"] == "presence.join":
+            add("presence join (/spawn)", e.get("dur_ms"))
+        elif e["ev"] == "guides":
+            add("world guides (prompt)", e.get("dur_ms"))
     out["spans"] = {k: {"count": v[0], "ms": v[1]} for k, v in spans.items()}
+    # A step that was begun (shot.begin) and never finished before its picture attempt ended was the one that was killed or gave up.
+    pending, killed = None, []
+    for e in events:
+        if e["ev"] == "shot.begin":
+            pending = e.get("step")
+        elif STEP_DONE.get(e["ev"]) == pending:
+            pending = None
+        elif e["ev"] == "look.shot":
+            if pending and e.get("rc") not in (0, None):
+                killed.append(pending)
+            pending = None
+    out["killed_in"] = killed
     shots = [e for e in events if e["ev"] == "look.shot"]
-    blank = [e for e in shots if e.get("rc") == 0 and isinstance(e.get("bytes"), int) and e["bytes"] < BLANK_PICTURE]
+
+    def is_blank(e):
+        if e.get("rc") != 0:
+            return False
+        if "blank" in e:
+            return e["blank"] == 1
+        return isinstance(e.get("bytes"), int) and e["bytes"] < BLANK_PICTURE  # a trace from before sdlca-look wrote blank=
+
+    blank = [e for e in shots if is_blank(e)]
     out["pictures"] = {"attempts": len(shots), "blank": len(blank), "failed": len([e for e in shots if e.get("rc") not in (0, None)])}
+    cold = [e for e in events if e["ev"] == "look.join"]
+    attached = [e for e in events if e["ev"] == "look.attach"]
+    refused = [e for e in events if e["ev"] == "look.attach_failed"]
+    out["attach_failed"] = [str(e.get("reason", "unknown")) for e in refused]
     look_ms = sum(e.get("total_ms") or 0 for e in looks)
+    out["look_ms"] = look_ms
     hints = out["hints"]
-    if out["agent_ms"] and look_ms >= 0.5 * out["agent_ms"]:
-        hints.append("looks are %d%% of the agent's time (%d look%s). A look joins the world cold each time and waits for the software renderer; "
-                     "a body that stays in the world would skip that." % (100 * look_ms // out["agent_ms"], len(looks), "" if len(looks) == 1 else "s"))
+    plural = "" if len(looks) == 1 else "s"
+    if not out["complete"]:
+        hints.append("there is no turn.end: the turn is still running, or it was killed (a total of 0 is not a measurement).")
+    if out["agent_ms"] and look_ms >= limit("LOOK_PCT", 50) * out["agent_ms"] / 100:
+        pct = 100 * look_ms // out["agent_ms"]
+        if cold:
+            hints.append("looks are %d%% of the agent's time (%d look%s). %d of them joined the world cold and waited for the software renderer; "
+                         "a body that stays in the world skips that." % (pct, len(looks), plural, len(cold)))
+        else:
+            hints.append("looks are %d%% of the agent's time (%d look%s); they attached to the resident body, so the time is in placing, aiming and "
+                         "the picture (see the shot lines above)." % (pct, len(looks), plural))
     if len(looks) > 1:
-        hints.append("%d looks in one turn: each one cost a cold join. Fewer, better aimed looks (--spot) save most of the time." % len(looks))
+        if cold:
+            hints.append("%d looks in one turn, %d of them with a cold join. Fewer, better aimed looks (--spot) save most of the time." % (len(looks), len(cold)))
+        else:
+            hints.append("%d looks in one turn: each paid for placing, aiming and a picture. Fewer, better aimed looks (--spot) save that." % len(looks))
+    if killed:
+        hints.append("%d picture attempt%s ended without finishing: killed or gave up while %s." % (
+            len(killed), "" if len(killed) == 1 else "s", ", ".join("%s (%dx)" % (k, killed.count(k)) for k in dict.fromkeys(killed))))
+    if refused:
+        hints.append("%d look%s could not attach to the resident body (%s) and joined cold." % (
+            len(refused), "" if len(refused) == 1 else "s", ", ".join(dict.fromkeys(out["attach_failed"]))))
     if blank:
         hints.append("%d picture attempt%s came back blank (the world had not drawn yet): a longer first wait or a faster renderer helps." % (len(blank), "" if len(blank) == 1 else "s"))
-    if isinstance(out["lock_wait_ms"], int) and out["lock_wait_ms"] > 10000:
+    if out["pictures"]["failed"]:
+        hints.append("%d picture attempt%s failed or timed out (status 124 or 137 is the time limit, 3 is a page too busy to answer)." % (
+            out["pictures"]["failed"], "" if out["pictures"]["failed"] == 1 else "s"))
+    if isinstance(out["lock_wait_ms"], int) and out["lock_wait_ms"] > limit("LOCK_S", 10) * 1000:
         hints.append("the turn waited %.0f s for the world's lock: another turn of this world was running." % (out["lock_wait_ms"] / 1000))
-    if isinstance(out["refresh_ms"], int) and out["refresh_ms"] > 5000:
+    if out["turn_status"] == 75 and not out["agent_start_ts"]:
+        hints.append("the turn gave up waiting for the world's lock (status 75) and the agent never ran.")
+    look_wait = spans.get("  look: wait for the look lock", [0, 0])[1]
+    if look_wait > limit("LOCK_S", 10) * 1000:
+        hints.append("looks waited %.0f s for the account's look lock: another look was running." % (look_wait / 1000))
+    if isinstance(out["refresh_ms"], int) and out["refresh_ms"] > limit("REFRESH_S", 5) * 1000:
         hints.append("the clone update took %.0f s." % (out["refresh_ms"] / 1000))
+    if out["refresh_status"] not in (None, "current", "updated"):
+        hints.append("the clone update ended with status %s: the agent read a clone that may lag the world." % out["refresh_status"])
     paused = sum(e.get("paused_ms") or 0 for e in events if e["ev"] == "say.total")
-    if paused >= 4000:
+    if paused >= limit("PAUSE_S", 4) * 1000:
         hints.append("%.0f s of chat time was the deliberate pause between lines (Spawn rate-limits chat): fewer, shorter replies save it." % (paused / 1000))
     far = [e for e in events if e["ev"] == "shot.place" and e.get("reached") == "unknown"]
     if far:
         hints.append("the body's position could not be read after placing it.")
     if out["agent_rc"] not in (0, None):
         hints.append("the agent ended with status %s (124 or 137 means it ran out of time)." % out["agent_rc"])
+    timeout = os.environ.get("SDLCA_AGENT_TIMEOUT", "")
+    if timeout.isdigit() and int(timeout) > 0 and out["agent_ms"] and out["agent_ms"] >= limit("TIMEOUT_PCT", 80) * int(timeout) * 10:
+        hints.append("the agent used %d%% of its time limit (SDLCA_AGENT_TIMEOUT %s s)." % (out["agent_ms"] // (int(timeout) * 10), timeout))
+    # What the turn did that no event measures: the queue, the prompt, the guides and everything after the agent.
+    if all(isinstance(out[k], int) for k in ("total_ms", "agent_ms")):
+        other = out["total_ms"] - out["agent_ms"] - (out["lock_wait_ms"] or 0) - (out["refresh_ms"] or 0)
+        out["other_ms"] = other
+        if other > limit("OTHER_S", 10) * 1000:
+            hints.append("%.0f s of the turn is none of lock wait, clone update or agent (prompt, guides, ext env, work after the agent)." % (other / 1000))
     return out
 
 
+def transcript_hints(summary):
+    """Hints that need the agent's own steps (--transcripts)."""
+    transcript = summary.get("transcript")
+    if not transcript:
+        return
+    if summary.get("agent_ms") and transcript["model_and_other_ms"] * 100 >= limit("MODEL_PCT", 60) * summary["agent_ms"]:
+        summary["hints"].append("model and other time is %d%% of the agent's time: the time is the model's, not a tool's." % (100 * transcript["model_and_other_ms"] // summary["agent_ms"]))
+    if transcript.get("sessions", 1) > 1:
+        summary["hints"].append("%d Claude Code sessions overlap this turn; the one with the longest activity was used, so the steps may belong to another." % transcript["sessions"])
+
+
+def session_files(root):
+    """Claude Code's session files, grouped by session: {(project folder, session id): [files]}. A session's subagents write their own files in
+    <project>/<session id>/subagents/, and their tool time belongs to the session."""
+    groups = collections.OrderedDict()
+    for path in glob.glob(os.path.join(root, "*", "*.jsonl")):
+        groups.setdefault((os.path.basename(os.path.dirname(path)), os.path.basename(path)[:-6]), []).append(path)
+    for path in glob.glob(os.path.join(root, "*", "*", "subagents", "*.jsonl")):
+        groups.setdefault((os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(path)))), os.path.basename(os.path.dirname(os.path.dirname(path)))), []).append(path)
+    return groups
+
+
+def read_session(paths, lo, hi):
+    """Timestamps, tool calls, model calls and token counts inside [lo, hi] of one session. Only times, ids, tool names and usage numbers are read."""
+    stamps, uses, done, usage, calls = [], {}, {}, {}, {}
+    last_user = None
+    for path in paths:
+        if os.path.getmtime(path) * 1000 < lo - 60000:
+            continue
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                try:
+                    entry = json.loads(line)
+                    when = datetime.datetime.fromisoformat(str(entry["timestamp"]).replace("Z", "+00:00")).timestamp() * 1000
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if not (lo - 5000 <= when <= hi + 5000) or entry.get("type") not in ("assistant", "user"):
+                    continue
+                stamps.append(when)
+                message = entry.get("message") or {}
+                used = message.get("usage")
+                if entry.get("type") == "user":
+                    last_user = when
+                if entry.get("type") == "assistant" and isinstance(used, dict) and message.get("id"):
+                    # one model call can be written as several entries that share its id: keep the fullest one
+                    old = usage.get(message["id"])
+                    if old is None or (used.get("output_tokens") or 0) >= (old.get("output_tokens") or 0):
+                        usage[message["id"]] = used
+                    # the call began when the last tool result (or the prompt) arrived and ended with its last entry
+                    call = calls.setdefault(message["id"], [last_user if last_user is not None else when, when])
+                    call[1] = max(call[1], when)
+                content = message.get("content")
+                for block in content if isinstance(content, list) else []:
+                    if not isinstance(block, dict):
+                        continue
+                    if block.get("type") == "tool_use":
+                        name = str(block.get("name"))
+                        command = str((block.get("input") or {}).get("command", "")) if name == "Bash" else ""
+                        hit = re.search(r"bin/(sdlca-[a-z]+)", command)
+                        label = "Bash: " + (hit.group(1) if hit else (command.split() or ["?"])[0][:20]) if name == "Bash" else name
+                        uses[block.get("id")] = (when, label)
+                    elif block.get("type") == "tool_result" and block.get("tool_use_id") in uses:
+                        done[block["tool_use_id"]] = when
+    return stamps, uses, done, usage, calls
+
+
+def merged_ms(intervals):
+    """The time covered by (start, end) intervals, counting an overlap once (tools that ran at the same time)."""
+    total, edge = 0, None
+    for lo, hi in sorted(intervals):
+        if edge is None or lo > edge:
+            total += hi - lo
+            edge = hi
+        elif hi > edge:
+            total += hi - edge
+            edge = hi
+    return int(total)
+
+
 def transcripts_for(summary, root):
-    """Per-tool times and model time for the window of a turn, from Claude Code's session files. Only timestamps and tool names are read."""
+    """Per-tool times and model time for the window of a turn, from Claude Code's session files. Only timestamps and tool names are read.
+    When the turn recorded its folder (cwd_key), only the sessions of that folder count; with several overlapping sessions the longest wins and
+    the result says how many there were."""
     lo, hi = summary.get("agent_start_ts"), summary.get("agent_end_ts")
     if not (lo and hi):
         return None
-    best = None
-    for path in glob.glob(os.path.join(root, "*", "*.jsonl")):
+    groups = session_files(root)
+    key = summary.get("cwd_key")
+    if key and any(project == key for project, _ in groups):
+        groups = collections.OrderedDict((k, v) for k, v in groups.items() if k[0] == key)
+    best, busy = None, 0
+    for paths in groups.values():
         try:
-            if os.path.getmtime(path) * 1000 < lo - 60000:
-                continue
-            stamps, uses, done, usage = [], {}, {}, {}
-            with open(path, encoding="utf-8", errors="replace") as handle:
-                for line in handle:
-                    try:
-                        entry = json.loads(line)
-                        when = datetime.datetime.fromisoformat(str(entry["timestamp"]).replace("Z", "+00:00")).timestamp() * 1000
-                    except (ValueError, KeyError, TypeError):
-                        continue
-                    if not (lo - 5000 <= when <= hi + 5000) or entry.get("type") not in ("assistant", "user"):
-                        continue
-                    stamps.append(when)
-                    message = entry.get("message") or {}
-                    used = message.get("usage")
-                    if entry.get("type") == "assistant" and isinstance(used, dict) and message.get("id"):
-                        # one model call can be written as several entries that share its id: keep the fullest one
-                        old = usage.get(message["id"])
-                        if old is None or (used.get("output_tokens") or 0) >= (old.get("output_tokens") or 0):
-                            usage[message["id"]] = used
-                    content = message.get("content")
-                    for block in content if isinstance(content, list) else []:
-                        if not isinstance(block, dict):
-                            continue
-                        if block.get("type") == "tool_use":
-                            name = str(block.get("name"))
-                            command = str((block.get("input") or {}).get("command", "")) if name == "Bash" else ""
-                            hit = re.search(r"bin/(sdlca-[a-z]+)", command)
-                            label = "Bash: " + (hit.group(1) if hit else (command.split() or ["?"])[0][:20]) if name == "Bash" else name
-                            uses[block.get("id")] = (when, label)
-                        elif block.get("type") == "tool_result" and block.get("tool_use_id") in uses:
-                            done[block["tool_use_id"]] = when
-            if stamps and uses:
-                span = max(stamps) - min(stamps)
-                if best is None or span > best[0]:
-                    best = (span, uses, done, usage)
+            stamps, uses, done, usage, calls = read_session(paths, lo, hi)
         except OSError:
             continue
+        if stamps and uses:
+            busy += 1
+            span = max(stamps) - min(stamps)
+            if best is None or span > best[0]:
+                best = (span, uses, done, usage, calls)
     if best is None:
         return None
-    span, uses, done, usage = best
+    span, uses, done, usage, calls = best
     tools = collections.OrderedDict()
+    spans = []
     for ident, finished in done.items():
         when, label = uses[ident]
         tools.setdefault(label, [0, 0])
         tools[label][0] += 1
         tools[label][1] += int(finished - when)
-    inside = sum(v[1] for v in tools.values())
+        spans.append((when, finished))
+    inside = merged_ms(spans)  # tools that overlapped in time are counted once; the per-tool times below may add up to more
 
     def total(key):
         return sum(int(u.get(key) or 0) for u in usage.values() if isinstance(u.get(key) or 0, (int, float)))
 
+    slow = sorted(((int(end - begin), int((usage.get(i) or {}).get("output_tokens") or 0)) for i, (begin, end) in calls.items()), reverse=True)[:3]
+    biggest = max((int((u or {}).get("output_tokens") or 0) for u in usage.values()), default=0)
     return {"model_calls": len(usage), "input_tokens": total("input_tokens"), "cache_read_tokens": total("cache_read_input_tokens"),
-            "cache_write_tokens": total("cache_creation_input_tokens"), "output_tokens": total("output_tokens"),"span_ms": int(span), "inside_tools_ms": inside, "model_and_other_ms": max(0, int(span) - inside),
+            "cache_write_tokens": total("cache_creation_input_tokens"), "output_tokens": total("output_tokens"), "span_ms": int(span), "inside_tools_ms": inside,
+            "model_and_other_ms": max(0, int(span) - inside), "sessions": busy, "slowest_model_calls": [{"ms": ms, "output_tokens": t} for ms, t in slow],
+            "largest_output_tokens": biggest,
             "tools": {k: {"count": v[0], "ms": v[1]} for k, v in sorted(tools.items(), key=lambda kv: -kv[1][1])}}
 
 
@@ -205,8 +364,8 @@ def secs(ms):
 
 def show(summary):
     print("turn %s   %s   %s %s" % (summary["turn"], summary["started"], summary["kind"], summary["world"]))
-    print("  total %s: lock wait %s, clone update %s, agent %s (status %s)" % (
-        secs(summary["total_ms"]), secs(summary["lock_wait_ms"]), secs(summary["refresh_ms"]), secs(summary["agent_ms"]), summary["agent_rc"]))
+    print("  total %s: lock wait %s, clone update %s, agent %s (status %s), other %s" % (
+        secs(summary["total_ms"]), secs(summary["lock_wait_ms"]), secs(summary["refresh_ms"]), secs(summary["agent_ms"]), summary["agent_rc"], secs(summary.get("other_ms"))))
     for name, value in summary["spans"].items():
         share = ""
         if summary["agent_ms"] and not name.startswith(" "):
@@ -222,22 +381,31 @@ def show(summary):
         if transcript.get("model_calls"):
             print("    model calls: %d; tokens: %d new input, %d read from cache, %d written to cache, %d output" % (
                 transcript["model_calls"], transcript["input_tokens"], transcript["cache_read_tokens"], transcript["cache_write_tokens"], transcript["output_tokens"]))
+        if transcript.get("slowest_model_calls"):
+            print("    slowest model calls (start to last entry): %s; largest single output: %d tokens" % (
+                ", ".join("%s (%d tokens)" % (secs(c["ms"]), c["output_tokens"]) for c in transcript["slowest_model_calls"]), transcript.get("largest_output_tokens", 0)))
         for name, value in list(transcript["tools"].items())[:8]:
             print("    %-34s %3d x %9s" % (name, value["count"], secs(value["ms"])))
+        print("    (tool times are each tool's own and may overlap; the time inside tools above counts an overlap once)")
     for hint in summary["hints"]:
         print("  hint: " + hint)
     print()
 
 
 def numbers(summary):
-    """The figures that two turns are compared on."""
+    """The figures that two turns are compared on. A figure that was not measured (a turn with no turn.end has no total) is None, not 0."""
     spans = summary.get("spans", {})
     pictures = summary.get("pictures", {})
     transcript = summary.get("transcript") or {}
     look = spans.get("look (whole)", {})
-    rows = [("whole turn (s)", (summary.get("total_ms") or 0) / 1000), ("lock wait (s)", (summary.get("lock_wait_ms") or 0) / 1000),
-            ("clone update (s)", (summary.get("refresh_ms") or 0) / 1000), ("agent (s)", (summary.get("agent_ms") or 0) / 1000),
+
+    def secs_of(ms):
+        return None if ms is None else ms / 1000
+
+    rows = [("whole turn (s)", secs_of(summary.get("total_ms"))), ("lock wait (s)", (summary.get("lock_wait_ms") or 0) / 1000),
+            ("clone update (s)", (summary.get("refresh_ms") or 0) / 1000), ("agent (s)", secs_of(summary.get("agent_ms"))),
             ("looks (count)", look.get("count", 0)), ("looks (s)", look.get("ms", 0) / 1000),
+            ("  waiting for the look lock (s)", spans.get("  look: wait for the look lock", {}).get("ms", 0) / 1000),
             ("  joining the world (s)", spans.get("  look: join the world", {}).get("ms", 0) / 1000),
             ("  attaching to a resident body (s)", spans.get("  look: attach to the resident body", {}).get("ms", 0) / 1000),
             ("picture attempts", pictures.get("attempts", 0)), ("  failed or timed out", pictures.get("failed", 0)), ("  blank", pictures.get("blank", 0)),
@@ -252,13 +420,84 @@ def numbers(summary):
 def compare(a, b):
     left, right = dict(numbers(a)), dict(numbers(b))
     print("compare  A %s (%s)   B %s (%s)" % (a["turn"], a["started"], b["turn"], b["started"]))
+    for side, one in (("A", a), ("B", b)):
+        if not one["complete"]:
+            print("  note: %s has no turn.end (running or killed): its missing totals show as - and have no difference" % side)
+    if (a["kind"], a["world"]) != (b["kind"], b["world"]):
+        print("  note: A is %s %s and B is %s %s: they are different kinds of turn, so the difference may not be what a change did" % (a["kind"], a["world"], b["kind"], b["world"]))
     print("  %-36s %12s %12s %12s" % ("", "A", "B", "B - A"))
     for name, _ in numbers(b):
         x, y = left.get(name, 0), right.get(name, 0)
-        fmt = (lambda v: "%.1f" % v) if "(s)" in name else (lambda v: "%d" % v)
+        fmt = (lambda v: "-" if v is None else "%.1f" % v) if "(s)" in name else (lambda v: "-" if v is None else "%d" % v)
+        if x is None or y is None:
+            print("  %-36s %12s %12s %12s" % (name, fmt(x), fmt(y), "-"))
+            continue
         sign = "+" if y - x > 0 else ""
         print("  %-36s %12s %12s %12s" % (name, fmt(x), fmt(y), sign + fmt(y - x)))
     print()
+
+
+def baseline_path(home, account, name):
+    return os.path.join(home, "accounts", account, "baselines", name + ".json")
+
+
+def save_baseline(home, account, name, summary):
+    """Numbers only, as JSON, in a private file that is replaced whole (never written through a link)."""
+    path = baseline_path(home, account, name)
+    folder = os.path.dirname(path)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    record = {"turn": summary["turn"], "saved": summary["started"], "kind": summary["kind"], "world": summary["world"],
+              "numbers": {k: v for k, v in numbers(summary) if v is not None}}
+    tmp = "%s.%d.tmp" % (path, os.getpid())
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(record, handle, sort_keys=True)
+        handle.write("\n")
+    os.replace(tmp, path)
+    return path
+
+
+def regressions(base, summary, tolerance):
+    """Rows where the turn is worse (higher) than the baseline by more than the tolerance and by more than 1 second or 1 count."""
+    found = []
+    for name, value in numbers(summary):
+        was = base.get("numbers", {}).get(name)
+        if value is None or not isinstance(was, (int, float)):
+            continue
+        floor = 1.0
+        if value > was * (1 + tolerance / 100.0) and value - was > floor:
+            found.append((name, was, value))
+    return found
+
+
+def breaches(summary):
+    """Limits that a finished turn went over, one line each, for --check."""
+    if not summary["complete"]:
+        return []
+    found = []
+    if isinstance(summary["agent_ms"], int) and summary["agent_ms"] > limit("AGENT_S", 600) * 1000:
+        found.append("the agent ran %.0f s (limit %d s, SDLCA_TRACE_AGENT_S)" % (summary["agent_ms"] / 1000, limit("AGENT_S", 600)))
+    if summary["agent_ms"] and summary["look_ms"] * 100 >= limit("LOOK_PCT", 50) * summary["agent_ms"]:
+        found.append("looks took %d%% of the agent's time" % (100 * summary["look_ms"] // summary["agent_ms"]))
+    for label, status in (("the turn", summary["turn_status"]), ("the agent", summary["agent_rc"])):
+        if status in (75, 124, 137):
+            found.append("%s ended with status %s" % (label, status))
+    if summary["pictures"]["blank"] > 1:
+        found.append("%d blank pictures" % summary["pictures"]["blank"])
+    if isinstance(summary["lock_wait_ms"], int) and summary["lock_wait_ms"] > limit("LOCK_S", 10) * 1000:
+        found.append("a wait of %.0f s for the world's lock" % (summary["lock_wait_ms"] / 1000))
+    return found
+
+
+def finished_turn(turns, only):
+    """The chosen turn (or the newest one that has a turn.end) summarized, or None."""
+    if only:
+        return summarize(only, turns[only]) if only in turns else None
+    for ident in reversed(list(turns)):
+        one = summarize(ident, turns[ident])
+        if one["complete"]:
+            return one
+    return None
 
 
 def main(argv):
@@ -268,6 +507,7 @@ def main(argv):
         return 0 if args else 2
     account = args.pop(0)
     last, only, as_json, transcripts, comparing = 5, None, False, None, None
+    save_as, against, tolerance, check = None, None, 25, False
     while args:
         flag = args.pop(0)
         if flag == "--last" and args and args[0].isdigit() and 1 <= int(args[0]) <= 500:
@@ -281,23 +521,72 @@ def main(argv):
             if len(comparing) == 1:
                 sys.stderr.write("sdlca-trace: --compare takes two turn ids (A then B), or none for the last two turns\n")
                 return 2
+        elif flag == "--save-baseline" and args and NAME_RE.match(args[0]):
+            save_as = args.pop(0)
+        elif flag == "--against" and args and NAME_RE.match(args[0]):
+            against = args.pop(0)
+        elif flag == "--tolerance" and args and args[0].isdigit() and int(args[0]) <= 1000:
+            tolerance = int(args.pop(0))
+        elif flag == "--check":
+            check = True
         elif flag == "--json":
             as_json = True
         elif flag == "--transcripts":
             transcripts = args.pop(0) if args and not args[0].startswith("--") else os.environ.get("SDLCA_AGENT_TRANSCRIPTS") or os.path.expanduser("~/.claude/projects")
         else:
-            sys.stderr.write("sdlca-trace: usage: sdlca-trace <account> [--last <n>] [--turn <id>] [--compare [<A> <B>]] [--json] [--transcripts [<folder>]]\n")
+            sys.stderr.write("sdlca-trace: usage: sdlca-trace <account> [--last <n>] [--turn <id>] [--compare [<A> <B>]] [--save-baseline <name>] [--against <name> [--tolerance <percent>]] "
+                             "[--check] [--json] [--transcripts [<folder>]]\n")
             return 2
     if not ACCOUNT_RE.match(account):
         sys.stderr.write("sdlca-trace: invalid account name\n")
         return 2
-    home = os.environ.get("SDLCA_SPAWN_HOME") or os.path.expanduser("~/.sdlca/spawn")
+    home = kit_home.spawn_home()
     path = os.path.join(home, "accounts", account, "trace.jsonl")
     turns = group(load(path))
     turns.pop("-", None)  # events outside any turn (a person's own run of a tool) are not a turn
     if not turns:
         sys.stderr.write("sdlca-trace: no turns in %s yet (a turn writes to it when the kit is up to date; SDLCA_TRACE=0 turns it off)\n" % path)
         return 1
+    if check:
+        status = 0
+        for ident, events in list(turns.items())[-last:]:
+            for line in breaches(summarize(ident, events)):
+                print("turn %s: %s" % (ident, line))
+                status = 1
+        return status
+    if save_as or against:
+        one = finished_turn(turns, only)
+        if one is None:
+            sys.stderr.write("sdlca-trace: no finished turn to use (give --turn <id>)\n")
+            return 1
+        if transcripts:
+            one["transcript"] = transcripts_for(one, transcripts)
+        if save_as:
+            try:
+                where = save_baseline(home, account, save_as, one)
+            except OSError as error:
+                sys.stderr.write("sdlca-trace: could not save the baseline: %s\n" % (error.strerror or type(error).__name__))
+                return 1
+            print("saved the numbers of turn %s to %s" % (one["turn"], where))
+            return 0
+        try:
+            with open(baseline_path(home, account, against), encoding="utf-8") as handle:
+                base = json.load(handle)
+            if not isinstance(base, dict) or not isinstance(base.get("numbers"), dict):
+                raise ValueError("not a baseline file")
+        except (OSError, ValueError):
+            sys.stderr.write("sdlca-trace: no usable baseline named %s (save one with --save-baseline)\n" % against)
+            return 1
+        found = regressions(base, one, tolerance)
+        if as_json:
+            print(json.dumps({"turn": one["turn"], "baseline": against, "regressions": [{"row": n, "was": w, "now": v} for n, w, v in found]}, sort_keys=True))
+        else:
+            if (base.get("kind"), base.get("world")) != (one["kind"], one["world"]):
+                print("note: the baseline is %s %s and this turn is %s %s" % (base.get("kind"), base.get("world"), one["kind"], one["world"]))
+            for name, was, now in found:
+                print("worse: %s was %.1f, now %.1f" % (name.strip(), was, now))
+            print("turn %s against baseline %s (tolerance %d%%): %s" % (one["turn"], against, tolerance, "%d number%s worse" % (len(found), "" if len(found) == 1 else "s") if found else "no regression"))
+        return 1 if found else 0
     if comparing is not None:
         ids = comparing or list(turns)[-2:]
         if len(ids) < 2 or any(i not in turns for i in ids):
@@ -321,6 +610,7 @@ def main(argv):
         summary = summarize(turn_id, events)
         if transcripts:
             summary["transcript"] = transcripts_for(summary, transcripts)
+            transcript_hints(summary)
         if as_json:
             print(json.dumps(summary, sort_keys=True))
         else:

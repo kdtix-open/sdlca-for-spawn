@@ -8,9 +8,10 @@ The kit is an unofficial community project. It is not made, reviewed or supporte
 
 - [Getting started](getting-started.md): from nothing to a first reply from your agent, about 15 minutes if Bun, git and your agent tool are already installed and signed in and you are comfortable in a terminal. It also shows how to remove everything again.
 - [Configuration](configuration.md): settings, files and example agent commands.
-- [Operations](operations.md): logs, upgrades and troubleshooting.
+- [Operations](operations.md): logs, upgrades and troubleshooting, plus housekeeping and health (`sdlca-doctor`, `sdlca-status`, `sdlca-replay`, `sdlca-maint`) and what to do after a power cut.
 - [Optional extensions](extensions.md) and [a setup walkthrough for four tools](optional-tools.md): the framework for tools and MCP servers that live outside the kit.
 - [Observability](observability.md): where a turn spent its time, with `sdlca-trace`.
+- [Looking at a world](looking-at-a-world.md): day zero and day n+1 for `sdlca-look`, the resident eye (`/spawn`), aiming, `sdlca-trace` and `sdlca-asset`. [Operations](operations.md#moving-a-guild-card) covers `sdlca-card`, the Guild card file tool.
 - [Giving an agent a body](giving-an-agent-a-body.md): day zero and day n+1 for `sdlca-body`, with what worked and what did not.
 - [FAQ](faq.md): short answers.
 
@@ -79,6 +80,7 @@ The kit is an unofficial community project. It is not made, reviewed or supporte
 | [optional-tools.md](optional-tools.md) | Setup walkthrough for Tripo, Customuse, Playwright MCP and Context7, and how to upgrade Playwright MCP. |
 | [observability.md](observability.md) | The trace file, `sdlca-trace`, and a root-cause routine for a slow turn. |
 | [giving-an-agent-a-body.md](giving-an-agent-a-body.md) | Two stories about `sdlca-body`: an agent's first body (day zero), and keeping, undoing and sharing it (day n+1). |
+| [looking-at-a-world.md](looking-at-a-world.md) | Two stories about `sdlca-look`: a first screenshot (day zero), and aiming, the resident eye, world guides, reading a slow look and putting a finished model in a world (day n+1). |
 | [architecture.md](architecture.md) | The parts, the life of one event, design decisions and what is deliberately not built. |
 | [multi-account-and-worlds.md](multi-account-and-worlds.md) | Several owners and accounts, the world registry, clones, renames and lost access. |
 | [slack-bridge.md](slack-bridge.md) | The planned Slack bridge: its design and the example app manifest, explained scope by scope. |

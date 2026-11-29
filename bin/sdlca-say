@@ -100,6 +100,7 @@ def main(argv):
     token_file = os.environ.get("SPAWN_TOKEN_FILE")
     if not token_file:
         sys.exit("sdlca-say: SPAWN_TOKEN_FILE is not set; run under sdlca-as <account>")
+    safeurl.turn_guard(token_file)
     token = safeurl.read_token(token_file)
     origin = safeurl.check_origin(os.environ.get("SPAWN_ORIGIN", "https://www.spawn.co"))
     opener = safeurl.opener(direct=origin.startswith("http://"))  # a plain-http origin is this machine: never through a proxy

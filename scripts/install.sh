@@ -4,7 +4,7 @@
 #   - checks the tools the kit calls
 #   - creates the runtime home (default ~/.sdlca/spawn, mode 0700) and copies the starter files if missing
 #   - installs the Playwright client library used for screenshots
-#   - renders the systemd user unit for the chat listeners
+#   - renders the systemd user units: the chat listener (one per account) and a daily housekeeping timer (bin/sdlca-maint)
 # usage: scripts/install.sh
 set -euo pipefail
 CODE_DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd -P)"
@@ -71,6 +71,23 @@ if command -v systemctl > /dev/null 2>&1; then
   sed "s#@CODE_DIR@#$CODE_DIR#g" "$CODE_DIR/systemd/sdlca-listener@.service.in" > "$unit_dir/sdlca-listener@.service"
   systemctl --user daemon-reload 2> /dev/null || echo "  note: could not reach the systemd user manager; run daemon-reload yourself"
   echo "Installed $unit_dir/sdlca-listener@.service"
+  for u in sdlca-maint.service sdlca-maint.timer; do
+    sed "s#@CODE_DIR@#$CODE_DIR#g" "$CODE_DIR/systemd/$u.in" > "$unit_dir/$u"
+  done
+  systemctl --user daemon-reload 2> /dev/null || true
+  if systemctl --user enable --now sdlca-maint.timer > /dev/null 2>&1; then
+    echo "Installed and started the daily housekeeping timer (sdlca-maint.timer; see docs/operations.md)"
+  else
+    echo "  note: could not enable the housekeeping timer; run: systemctl --user enable --now sdlca-maint.timer"
+  fi
+  # Without lingering, user services stop at logout and do not start at boot until you log in.
+  if command -v loginctl > /dev/null 2>&1; then
+    linger="$(loginctl show-user "$(id -un)" --property=Linger --value 2> /dev/null || true)"
+    if [ "$linger" = no ]; then
+      echo "  WARNING: lingering is off, so the listeners will not start after a reboot until you log in, and stop when you log out."
+      echo "  Turn it on with: loginctl enable-linger \"\$USER\"   (on WSL, also see docs/operations.md, Power cut and WSL recycle)"
+    fi
+  fi
 fi
 
 printf '\nDone. Next: create an account with\n'

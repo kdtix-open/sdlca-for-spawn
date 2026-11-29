@@ -25,6 +25,7 @@ set -euo pipefail
 . "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
 
 usage() { usage_header "$0"; }
+refuse_in_turn "sdlca-token"
 [ "$#" -ge 1 ] || { usage >&2; exit 2; }
 CMD="$1"
 shift

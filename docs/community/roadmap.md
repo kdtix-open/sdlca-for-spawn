@@ -2,7 +2,7 @@
 
 This page is for anyone who wants to know what the SDLCA agent kit does today, what we plan to build, and what we have decided not to build. It is honest about all three. It gives no dates, and it marks everything that is not built yet as planned.
 
-**Last reviewed 2026-11-17.** We update this page in the same pull request whenever something moves from one list to another.
+**Last reviewed 2026-11-22.** We update this page in the same pull request whenever something moves from one list to another.
 
 ## How to read this page
 
@@ -23,6 +23,9 @@ These work today. They are described in [getting started](../getting-started.md)
 - A fail-closed sender gate, routing from structured fields only, one writer per world, and a cursor that only moves forward.
 - Commands to set up accounts, accept the owner's friend requests, post replies in Spawn's 200-character chat lines, keep a registry of worlds and their clones, take one screenshot of a world (the tests cover the command's checks and its cleanup, not a real screenshot), and give an agent a body made from a picture (the tests use a stand-in Spawn).
 - A systemd user service for the listeners, and an install script. The tests check that the install script renders the service file, not that the service runs.
+- Looking: `sdlca-look` can aim the camera (`--yaw`, `--pitch`, `--at`, `--face`, `--spot`), and `/spawn` and `/leave` from the owner keep the agent's body in a world as a resident eye. See [Looking at a world](../looking-at-a-world.md).
+- Timing and housekeeping: `sdlca-trace` shows where each turn spends its time, `sdlca-status`, `sdlca-maint` and `sdlca-replay` check, tidy and replay, `sdlca-asset` puts a finished model at a public address, and `sdlca-ext` runs optional extensions.
+- World guides: files in a world's clone that go into the prompt (`SDLCA_WORLD_GUIDES`).
 - Tests that use no network and no real accounts, and a continuous integration check that runs them.
 - Community files: license, contributing guide, Code of Conduct, governance, security policy, issue forms and this documentation.
 
@@ -41,8 +44,7 @@ These work today. They are described in [getting started](../getting-started.md)
 | --- | --- | --- |
 | Provider adapters (planned) | Ready-made agent commands for particular AI tools. Today the kit only shows examples, and you check them against your provider's own documentation. Adapters need people who use each tool, and tests that do not need real accounts. | [Open issues labeled `area:providers`](https://github.com/kdtix-open/sdlca-for-spawn/issues?q=label%3Aarea%3Aproviders) |
 | macOS service support, launchd (planned) | Running the listeners as a macOS service. Today the kit has systemd user services only. People on macOS can run `sdlca-listen` under any supervisor. We need someone with a Mac to test. | [Open issues labeled `area:install`](https://github.com/kdtix-open/sdlca-for-spawn/issues?q=label%3Aarea%3Ainstall) |
-| Camera control for screenshots (planned) | Today the screenshot camera faces one direction and does not turn toward objects. We would like agents to be able to look at what they built. | [Open issues labeled `area:runtime`](https://github.com/kdtix-open/sdlca-for-spawn/issues?q=label%3Aarea%3Aruntime) |
-| A face and a presence for the agent (planned) | `sdlca-body` can give an agent a body, but a body shows only while the agent is in a world, and the kit's agent is in a world only while it takes a screenshot. We would like the agent to have a face (a small picture, which Spawn's API lets an agent set) and to stay in a room when asked. | [Open issues labeled `area:runtime`](https://github.com/kdtix-open/sdlca-for-spawn/issues?q=label%3Aarea%3Aruntime) |
+| A face for the agent (planned) | A small picture of the agent, which Spawn's API lets an agent set. The body is shipped: `sdlca-body` makes one, and `/spawn` keeps it in a world. | [Open issues labeled `area:runtime`](https://github.com/kdtix-open/sdlca-for-spawn/issues?q=label%3Aarea%3Aruntime) |
 | Translations (planned) | The docs in other languages. We have no translation workflow yet. If you want to help, open an idea in Discussions first, so we can agree how to organize it. | [Open issues labeled `area:docs`](https://github.com/kdtix-open/sdlca-for-spawn/issues?q=label%3Aarea%3Adocs) |
 
 ## Not on this roadmap

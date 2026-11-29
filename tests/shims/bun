@@ -8,6 +8,7 @@
 #   SHIM_BUN_FAIL_FROM=<n> the screenshot tool fails from its nth call on (a look takes several pictures when the first ones are blank)
 #   SHIM_BUN_SIZES="<n> <n> ..."   the size in bytes of the picture that the 1st, 2nd, ... call of the screenshot tool makes (the last one
 #                          repeats). The default is 30000, a real picture: sdlca-look counts anything under 20000 bytes as blank.
+#   SHIM_BUN_UNREACHABLE=<n> the first n calls of the screenshot tool say that the page could not be reached and exit with status 5
 # The screenshot tool's calls are counted in $SHIM_OUT/bun.calls (when SHIM_OUT is set).
 #   SHIM_PLANT_LINK=<link>=<target>   makes a symbolic link at <link> that points to <target> (an empty folder at <link> is replaced by it),
 #                          as somebody who is watching the look would do while it runs (after the join, before the picture is placed)
@@ -35,6 +36,10 @@ esac
 if [ -n "${SHIM_BUN_BUSY:-}" ] && [ "$call" -ge 1 ] && [ "$call" -le "$SHIM_BUN_BUSY" ]; then
   echo "shot.mjs: the page did not answer in time; it is busy drawing" >&2
   exit 3
+fi
+if [ -n "${SHIM_BUN_UNREACHABLE:-}" ] && [ "$call" -ge 1 ] && [ "$call" -le "$SHIM_BUN_UNREACHABLE" ]; then
+  echo "shot.mjs: could not reach the page at the address given (shim)" >&2
+  exit 5
 fi
 if [ -n "${SHIM_BUN_FAIL:-}" ] || { [ -n "${SHIM_BUN_FAIL_FROM:-}" ] && [ "$call" -ge "$SHIM_BUN_FAIL_FROM" ]; }; then
   echo "shot.mjs: the page is gone (shim)" >&2

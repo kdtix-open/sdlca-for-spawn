@@ -101,6 +101,14 @@ class ValidateTests(Base):
         for bad in ("PATH", "SPAWN_TOKEN", "SDLCA_X", "LD_PRELOAD", "GIT_DIR", "lower"):
             self.assertTrue(any("credential name" in e for e in self.errors(credentials=[{"env": bad}])), bad)
 
+    def test_proxy_and_runtime_option_variables_are_not_credential_names(self):
+        for bad in ("HTTPS_PROXY", "ALL_PROXY", "SSL_CERT_FILE", "CURL_CA_BUNDLE", "PERL5OPT", "RUBYOPT", "PYTHONSTARTUP", "JAVA_TOOL_OPTIONS"):
+            self.assertTrue(any("credential name" in e for e in self.errors(credentials=[{"env": bad}])), bad)
+
+    def test_file_readers_are_not_allowed_commands(self):
+        for bad in ("head", "tail", "grep", "rg", "less", "jq", "xxd", "od", "strings", "base64", "sort", "cut"):
+            self.assertTrue(any("not allowed" in e for e in self.errors(commands=[bad])), bad)
+
     def test_check_must_use_the_extensions_own_command(self):
         self.assertTrue(any("check must start" in e for e in self.errors(check=["other", "x"])))
 
@@ -213,6 +221,44 @@ class CommandTests(Base):
         result = self.ext("validate", bad)
         self.assertEqual(result.returncode, 1)
         self.assertIn("not allowed", result.stdout)
+
+    def test_run_ignores_relative_and_empty_path_entries(self):
+        self.make()
+        self.ext("enable", "alice", "demo")
+        self.keys()
+        planted = os.path.join(self.tmp, "cwd")
+        os.makedirs(planted)
+        marker = os.path.join(self.tmp, "ran")
+        with open(os.path.join(planted, "demo-tool"), "w") as handle:
+            handle.write("#!/bin/sh\necho x > %s\n" % marker)
+        os.chmod(os.path.join(planted, "demo-tool"), 0o755)
+        env = dict(self.env, PATH=":.:bin:/usr/bin")
+        result = helpers.run(["python3", "-I", "-B", SCRIPT, "run", "alice", "demo", "--", "demo-tool"], env=env, cwd=planted, timeout=60)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(os.path.exists(marker), "a program found through an empty or relative PATH entry ran")
+
+    def test_run_refuses_a_program_in_a_folder_others_can_write(self):
+        self.make()
+        self.ext("enable", "alice", "demo")
+        self.keys()
+        self.tool()
+        os.chmod(self.bin, 0o777)
+        result = self.ext("run", "alice", "demo", "--", "demo-tool")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("can write to", result.stderr)
+
+    def test_run_leaves_a_trace_with_names_only(self):
+        self.make()
+        self.ext("enable", "alice", "demo")
+        self.keys()
+        self.tool()
+        result = self.ext("run", "alice", "demo", "--", "demo-tool", "a-secret-argument", extra={"ACC": self.acc})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with open(os.path.join(self.acc, "trace.jsonl")) as handle:
+            text = handle.read()
+        record = json.loads(text.strip().splitlines()[-1])
+        self.assertEqual((record["ev"], record["ext"], record["cmd"]), ("ext.run", "demo", "demo-tool"))
+        self.assertNotIn("a-secret-argument", text)
 
     def test_enable_disable_list(self):
         self.make()

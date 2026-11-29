@@ -19,6 +19,15 @@ command -v spawn >/dev/null 2>&1 || die "the spawn client is not installed (bun 
 SINCE=()
 if [ -s "$ACC/cursor" ]; then
   SINCE=(--since "$(cat "$ACC/cursor")")
+elif [ -e "$ACC/cursor" ]; then
+  # A cursor file that exists but is empty means a write was cut short (a power cut, a full disk). An empty cursor would start from now and
+  # drop every message sent while the listener was down, so the step before it (cursor.prev, written by lib/cursor.py) is used when there is one.
+  if [ -s "$ACC/cursor.prev" ]; then
+    SINCE=(--since "$(cat "$ACC/cursor.prev")")
+    printf '%s WARN the cursor file was empty; resuming from cursor.prev\n' "$(date -u +%FT%TZ)" >> "$ACC/listener.log"
+  else
+    printf '%s WARN the cursor file was empty and there is no cursor.prev; starting from now, so messages sent while the listener was down are lost\n' "$(date -u +%FT%TZ)" >> "$ACC/listener.log"
+  fi
 fi
 # Catch up on a friend request that arrived while the listener was down.
 "$SDLCA_CODE_DIR/bin/sdlca-friends" "$ACCOUNT" >> "$ACC/listener.log" 2>&1 || true

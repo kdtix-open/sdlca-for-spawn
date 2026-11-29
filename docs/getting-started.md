@@ -225,6 +225,10 @@ You can also send the agent a direct message. In the maintainers' testing, a dir
 
 Replies are normal chat lines from the agent, so everyone in the room can read them. By default the agent starts a reply by naming the world it acted on and ends it with a line beginning "Handler notes:". Both come from the default prompt, which you can change (see [Configuration](configuration.md#the-prompt-override)).
 
+### Next: see the world
+
+Once a first reply works, you can run `bin/sdlca-look --check alice` and take a first screenshot of the world, or send the agent `/spawn` to keep its body in the world. [Looking at a world](looking-at-a-world.md) walks through it, and `bin/sdlca-trace alice --last 5` shows where a turn spent its time.
+
 ## How to tell it worked
 
 Watch the handler log while you send the message:
@@ -299,6 +303,7 @@ Notes:
 - [Security model](security-model.md): who can trigger work and what the agent can do.
 - [Architecture](architecture.md): how the pieces fit together.
 - [Rules we follow for Spawn](compliance/spawn-rules.md): the Spawn terms this kit respects.
+- [Looking at a world](looking-at-a-world.md): take a first screenshot, keep the agent's body in a world with `/spawn`, and read a slow turn with `sdlca-trace`.
 - [Giving an agent a body](giving-an-agent-a-body.md): make a body from a picture, then keep it (optional).
 - [FAQ](faq.md): short answers.
 

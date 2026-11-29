@@ -1,0 +1,171 @@
+# SPDX-License-Identifier: Apache-2.0
+"""lib/card.py (bin/sdlca-card): the card file is checked, ordered (doing first) and written only inside the clone. No network."""
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+import helpers
+
+SCRIPT = os.path.join(helpers.ROOT, "lib", "card.py")
+WRAPPER = os.path.join(helpers.ROOT, "bin", "sdlca-card")
+
+
+def git(*args, cwd):
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, env={"PATH": os.environ["PATH"], "HOME": cwd, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"})
+
+
+class CardTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.home = os.path.join(self.tmp, "spawn")
+        self.clone = os.path.join(self.tmp, "clone")
+        self.remote = os.path.join(self.tmp, "remote.git")
+        os.makedirs(self.home)
+        git("init", "-q", "--bare", self.remote, cwd=self.tmp)
+        git("init", "-q", "-b", "main", self.clone, cwd=self.tmp)
+        git("config", "user.name", "t", cwd=self.clone)
+        git("config", "user.email", "t@example.invalid", cwd=self.clone)
+        git("remote", "add", "origin", self.remote, cwd=self.clone)
+        with open(os.path.join(self.clone, "README"), "w") as handle:
+            handle.write("x")
+        git("add", "README", cwd=self.clone)
+        git("commit", "-q", "-m", "init", cwd=self.clone)
+        with open(os.path.join(self.home, "worlds.json"), "w") as handle:
+            json.dump({"worlds": {"w-1": {"owner": "alice", "slug": "game-1", "address": "@alice/game-1", "appId": "a1", "clone_path": self.clone, "aliases": []}}}, handle)
+        self.env = {"OWNER": "alice", "ACCOUNT": "alice", "SPAWN_USERNAME": "alice_helper", "SDLCA_SPAWN_HOME": self.home}
+
+    def card(self, *args, extra=None):
+        env = dict(self.env)
+        env.update(extra or {})
+        return helpers.run(["python3", "-I", "-B", SCRIPT, "@alice/game-1", *args], env=env, timeout=60)
+
+    def read(self, n="45"):
+        with open(os.path.join(self.clone, "guild-cards", n + ".json")) as handle:
+            return json.load(handle)
+
+    def start(self):
+        self.assertEqual(self.card("45", "doing", "--step", "move bench", "--step", "look", "--eta", "~8 min").returncode, 0)
+
+    def test_doing_writes_steps_eta_and_by(self):
+        self.start()
+        self.assertEqual(self.read(), {"status": "doing", "by": "@@alice_helper", "steps": [{"t": "move bench", "done": False}, {"t": "look", "done": False}], "eta": "~8 min"})
+
+    def test_try_is_refused_unless_the_file_says_doing(self):
+        result = self.card("45", "try", "--line", "walk to the bench")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Push `doing` first", result.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.clone, "guild-cards", "45.json")))
+        for verb in (("blocked", "--reason", "x"), ("step-done", "look")):
+            self.assertEqual(self.card("45", *verb).returncode, 1)
+
+    def test_the_whole_lesson_order(self):
+        self.start()
+        self.assertEqual(self.card("45", "step-done", "move bench").returncode, 0)
+        self.assertEqual(self.card("45", "blocked", "--by", "#44", "--reason", "needs the dock first", "--unblock", "finish #44").returncode, 0)
+        blocked = self.read()
+        self.assertEqual((blocked["status"], blocked["blockedBy"], blocked["reason"]), ("blocked", "#44", "needs the dock first"))
+        self.assertTrue(blocked["steps"][0]["done"])
+        self.assertEqual(self.card("45", "try", "--line", "x").returncode, 1)  # blocked is not doing: push doing again once it is free
+        self.start()
+        self.assertTrue(self.read()["steps"][0]["done"], "a step done before the block stays done when doing is pushed again")
+        self.card("45", "step-done", "1")
+        self.card("45", "step-done", "look")
+        result = self.card("45", "try", "--line", "walk to the bench", "--note", "I saw the seat", "--spot", "1.2,23.57,-8.79", "--face", "1.6,24.4,-11.3", "--spot-name", "terrace", "--media", "/cdn/pic.png")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        final = self.read()
+        self.assertEqual(final["status"], "try")
+        self.assertEqual(final["spots"][0]["face"], {"x": 1.6, "y": 24.4, "z": -11.3})
+        self.assertNotIn("reason", final)
+        self.assertNotIn("warning", result.stdout)
+
+    def test_a_try_with_open_steps_warns(self):
+        self.start()
+        result = self.card("45", "try", "--line", "x")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("warning: not every step is marked done", result.stdout)
+
+    def test_the_boards_limits_are_enforced_by_refusing(self):
+        for args in (("doing", "--step", "x" * 121), ("doing", "--step", "a", "--eta", "e" * 41), ("doing"), ("doing", "--step", ""),
+                     ) + tuple(("doing",) + ("--step", "s") * 13 for _ in range(1)):
+            args = args if isinstance(args, tuple) else (args,)
+            self.assertEqual(self.card("45", *args).returncode, 1, args)
+        self.start()
+        for args in (("try", "--line", "l" * 201), ("try", "--line", "ok", "--note", "n" * 601), ("try", "--line", "ok", "--media", "http://x.example/a"),
+                     ("try", "--line", "ok", "--media", "/cdn/a b"), ("try", "--line", "ok", "--spot", "1,2"), ("try", "--line", "a\x07b"),
+                     ("try", "--line", "ok", "--spot", "1,2,3", "--spot-name", "n" * 29), ("blocked", "--reason", ""), ("blocked", "--reason", "r" * 401),
+                     ("blocked", "--reason", "r", "--by", "b" * 81), ("blocked", "--reason", "r", "--unblock", "u" * 301), ("try", "--bogus", "1")):
+            self.assertEqual(self.card("45", *args).returncode, 1, args)
+
+    def test_step_done_needs_a_real_step_and_keeps_the_rest(self):
+        self.start()
+        result = self.card("45", "step-done", "nope")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("the steps are", result.stderr)
+        self.card("45", "step-done", "2")
+        self.assertEqual([s["done"] for s in self.read()["steps"]], [False, True])
+
+    def test_doing_again_keeps_done_steps_with_the_same_text(self):
+        self.start()
+        self.card("45", "step-done", "move bench")
+        self.card("45", "doing", "--step", "move bench", "--step", "light it")
+        self.assertEqual([s["done"] for s in self.read()["steps"]], [True, False])
+
+    def test_a_spot_file_from_a_pin_is_used_and_must_be_inside_the_clone(self):
+        os.makedirs(os.path.join(self.clone, "guild-cards"))
+        with open(os.path.join(self.clone, "guild-cards", "45.spot.json"), "w") as handle:
+            json.dump({"x": 1.2, "y": 23.57, "z": -8.79, "face": {"x": 1.6, "y": 24.4, "z": -11.3}, "target": "scene/lantern", "n": "lantern spot"}, handle)
+        self.start()
+        self.assertEqual(self.card("45", "try", "--line", "see it", "--spot-file", "guild-cards/45.spot.json").returncode, 0)
+        spot = self.read()["spots"][0]
+        self.assertEqual((spot["x"], spot["n"], spot["target"]), (1.2, "lantern spot", "scene/lantern"))
+        outside = os.path.join(self.tmp, "outside.json")
+        with open(outside, "w") as handle:
+            json.dump({"x": 1, "y": 1, "z": 1}, handle)
+        for rel in ("../outside.json", outside):
+            self.assertEqual(self.card("45", "try", "--line", "x", "--spot-file", rel).returncode, 1, rel)
+
+    def test_it_will_not_write_through_a_link_or_read_a_broken_file(self):
+        os.makedirs(os.path.join(self.clone, "guild-cards"))
+        target = os.path.join(self.tmp, "victim")
+        with open(target, "w") as handle:
+            handle.write("keep")
+        os.symlink(target, os.path.join(self.clone, "guild-cards", "45.json"))
+        self.assertEqual(self.card("45", "doing", "--step", "a").returncode, 1)
+        with open(target) as handle:
+            self.assertEqual(handle.read(), "keep")
+        os.remove(os.path.join(self.clone, "guild-cards", "45.json"))
+        with open(os.path.join(self.clone, "guild-cards", "45.json"), "w") as handle:
+            handle.write("{broken")
+        self.assertEqual(self.card("45", "doing", "--step", "a").returncode, 1)
+
+    def test_only_a_served_world_and_a_plain_number(self):
+        env = dict(self.env)
+        for world, n in (("@bob/other", "45"), ("@alice/game-1", "../45"), ("@alice/game-1", "0"), ("alice/game-1", "45")):
+            result = helpers.run(["python3", "-I", "-B", SCRIPT, world, n, "doing", "--step", "a"], env=env, timeout=60)
+            self.assertEqual(result.returncode, 1, (world, n))
+
+    def test_push_commits_only_the_card_file(self):
+        with open(os.path.join(self.clone, "unrelated.txt"), "w") as handle:
+            handle.write("not part of the card")
+        git("add", "unrelated.txt", cwd=self.clone)
+        result = self.card("45", "doing", "--step", "a", "--push")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        shown = subprocess.run(["git", "--git-dir", self.remote, "show", "--stat", "--format=%s", "main"], capture_output=True, text=True).stdout
+        self.assertIn("card #45: doing (sdlca-card)", shown)
+        self.assertIn("guild-cards/45.json", shown)
+        self.assertNotIn("unrelated.txt", shown)
+
+    def test_show_and_the_wrapper_turn_guard(self):
+        self.start()
+        self.assertIn('"status": "doing"', self.card("45", "show").stdout)
+        result = helpers.run(["bash", WRAPPER, "bob", "@alice/game-1", "45", "show"], env={"SDLCA_SPAWN_HOME": self.home, "SDLCA_TURN_ACCOUNT": "alice"}, timeout=60)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("only the turn's own account", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -41,6 +41,18 @@ class AssetTests(tb.CarryTests):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.sequence(), [("GET", "/api/agent/v1/me")])
 
+    def traced(self):
+        import json
+        with open(os.path.join(self.account, "trace.jsonl"), encoding="utf-8") as handle:
+            return [json.loads(line) for line in handle if '"asset.upload"' in line]
+
+    def test_the_trace_records_dry_run_as_a_number(self):
+        self.assertEqual(self.asset("alice", "@alice/game-1", self.path, "--dry-run").returncode, 0)
+        self.answer("PUT", self.assets + self.name, (201, self.carried()))
+        self.assertEqual(self.asset("alice", "@alice/game-1", self.path).returncode, 0)
+        records = self.traced()
+        self.assertEqual([r.get("dry_run") for r in records], [1, 0])
+
     def test_an_agent_turn_may_name_only_its_own_account(self):
         result = self.asset("alice", "@alice/game-1", self.path, env={"SDLCA_TURN_ACCOUNT": "bob"})
         self.assertNotEqual(result.returncode, 0)

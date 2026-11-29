@@ -43,6 +43,8 @@ What this means day to day: before you merge, give each pull request the right l
 
 ## The monthly check of Spawn's terms
 
+**Last check recorded here: not recorded yet.** The workflow below opens the monthly issue, but nothing schedules the person who works it. Until the owner chooses a reminder, write the date of each check on this line, in ISO form.
+
 Spawn changes its terms and rules often, and the kit's rules are built on them. So the workflow [`.github/workflows/compliance-reminder.yml`](../../.github/workflows/compliance-reminder.yml) runs at 14:17 UTC on the first day of every month (you can also start it by hand from the Actions tab). It opens an issue titled "Monthly check: re-verify Spawn's terms and rules (YYYY-MM)" with the `compliance` label, unless an open issue with that label and a title containing "Monthly check" already exists. So close last month's issue when you finish it, or no new one opens. The issue needs the `compliance` label to exist; `scripts/setup-github.sh --apply` creates the labels.
 
 The person who takes the issue, a maintainer or a volunteer, works through its checklist, which usually takes about 20 minutes:
@@ -67,7 +69,7 @@ Copy this into the release pull request or an issue.
 - [ ] **Spawn's terms re-checked today**, with the list above, even if this month's issue was closed last week. [`docs/compliance/spawn-rules.md`](../compliance/spawn-rules.md) shows today's date as "last verified".
 - [ ] **License files checked.** `LICENSE` is the unmodified Apache-2.0 text (the lint run checks its checksum against the file the Apache Software Foundation publishes at [apache.org](https://www.apache.org/licenses/LICENSE-2.0.txt); compare by hand if that check fails). `NOTICE` names the right copyright holder and year and still says the project is unofficial. New source files start with the SPDX line. Dependencies in `package.json` and `bun.lock` have been reviewed, and [third-party licenses](../compliance/third-party-licenses.md) lists them.
 - [ ] Nothing from Spawn was added: no Spawn text, art, logos or client code. `grep -rn spawnco package.json bun.lock` prints nothing, because users install the Spawn client themselves.
-- [ ] The README status table, [roadmap](../community/roadmap.md) and docs match what is built. Every command shown in the docs exists.
+- [ ] The README status table, [roadmap](../community/roadmap.md) and docs match what is built. Every command shown in the docs exists. Run a docs-drift pass: `python3 -I -B -m unittest tests/test_docs_parity.py` passes, and no feature that the changelog lists under Added is still marked planned in the README, the roadmap or [the architecture](../architecture.md).
 - [ ] `CHANGELOG.md`: `[Unreleased]` moved to the new version section with today's date; a fresh `[Unreleased]` added; links fixed.
 - [ ] `version` in `package.json` bumped.
 - [ ] A pull request titled like `chore: release 0.1.0`, labeled `skip-changelog`, is approved and merged.

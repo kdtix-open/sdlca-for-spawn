@@ -162,6 +162,32 @@ check "no second warning for the same thing" bash -c "! grep -q 'WARN agent exit
 check "the event is kept" test -s "$SDLCA_SPAWN_HOME/run/failed/evt-c1.json"
 teardown
 
+echo "a credentials file that others can write is refused, like an env file"
+setup
+with_agent 'cat > /dev/null; touch "$SHIM_OUT/agent-ran"'
+printf 'PROVIDER_KEY_SENTINEL=x\n' > "$TMP/credentials.env"
+chmod 666 "$TMP/credentials.env"
+printf 'SDLCA_CREDENTIALS_FILE=%q\n' "$TMP/credentials.env" >> "$ACC/env"
+run "$(event chat_mention @alice ',"id":"evt-c2"')"
+check "the refusal is one clear line" grep -q 'SDLCA_CREDENTIALS_FILE is not owned by you or is writable' "$ACC/handler.log"
+check "the agent did not run" test ! -e "$SHIM_OUT/agent-ran"
+check "the event is kept" test -s "$SDLCA_SPAWN_HOME/run/failed/evt-c2.json"
+chmod 600 "$TMP/credentials.env"
+run "$(event chat_mention @alice ',"id":"evt-c3"')"
+check "with mode 0600 it is used again" test -e "$SHIM_OUT/agent-ran"
+teardown
+
+echo "old kept events are forgotten even when the only events are denied ones"
+setup
+with_agent 'cat > /dev/null'
+mkdir -p "$SDLCA_SPAWN_HOME/run/failed"
+printf '{}' > "$SDLCA_SPAWN_HOME/run/failed/old.json"
+touch -d '40 days ago' "$SDLCA_SPAWN_HOME/run/failed/old.json"
+run "$(event chat_mention @carol)"
+check "the sender was denied" grep -q DENIED "$ACC/handler.log"
+check "the old kept event is gone anyway" test ! -e "$SDLCA_SPAWN_HOME/run/failed/old.json"
+teardown
+
 echo "optional extensions: keys and prompt text reach the agent only as the manifest says"
 setup
 mkdir -p "$SDLCA_SPAWN_HOME/extensions/viaenv" "$SDLCA_SPAWN_HOME/extensions/viawrap" "$ACC/credentials.d"
@@ -224,8 +250,9 @@ echo "an agent that waits too long for the world is skipped, not stuck"
 setup
 with_agent 'cat > /dev/null; echo ran >> "$SHIM_OUT/count"'
 mkdir -p "$SDLCA_SPAWN_HOME/run"
-( flock 9; sleep 4 ) 9> "$SDLCA_SPAWN_HOME/run/alice__game-1.lock" &
-sleep 0.5
+( flock 9; : > "$TMP/held"; sleep 4 ) 9> "$SDLCA_SPAWN_HOME/run/alice__game-1.lock" &
+for _ in $(seq 200); do [ -e "$TMP/held" ] && break; sleep 0.05; done # the holder has the lock when it says so, however slow the machine
+check "the stand-in turn holds the lock" test -e "$TMP/held"
 SDLCA_LOCK_WAIT=1 run "$(event chat_mention @alice ',"id":"evt-9","relatedGameId":"app-111"')"
 wait
 check "the agent did not run" test ! -e "$SHIM_OUT/count"
@@ -442,8 +469,9 @@ with_agent 'cat > "$SHIM_OUT/prompt.txt"; cat greeting.txt > "$SHIM_OUT/greeting
 OLD="$(head_of_clone)"
 push_from_other greeting.txt two
 mkdir -p "$SDLCA_SPAWN_HOME/run"
-( flock 9; sleep 4 ) 9> "$SDLCA_SPAWN_HOME/run/alice__game-1.lock" &
-sleep 0.5
+( flock 9; : > "$TMP/held"; sleep 4 ) 9> "$SDLCA_SPAWN_HOME/run/alice__game-1.lock" &
+for _ in $(seq 200); do [ -e "$TMP/held" ] && break; sleep 0.05; done # the holder has the lock when it says so, however slow the machine
+check "the stand-in turn holds the lock" test -e "$TMP/held"
 run "$(routed evt-l1)" &
 sleep 1.5
 check "while another turn holds the lock, the clone is untouched" test "$(head_of_clone)" = "$OLD"
@@ -873,6 +901,18 @@ check "the log says so" grep -q "PRESENCE joined @alice/game-1 for 600 seconds" 
 check "the body has a software-rendered page (a resident eye for looks)" grep -q -E "client join @alice/game-1 --name sdlca-presence --ttl 600 --render cpu" "$SHIM_LOG"
 check "the page is recorded for looks, with the world and a time to live" bash -c "python3 -I -B -c 'import json,sys; e=json.load(open(sys.argv[1])); assert e[\"world\"]==\"@alice/game-1\" and e[\"name\"]==\"sdlca-presence\" and e[\"cdp\"].startswith(\"http://127.0.0.1:\") and 590 < e[\"expires\"] - __import__(\"time\").time() <= 600' '$ACC/eye.json'"
 check "  the record is private" test "$(stat -c %a "$ACC/eye.json")" = 600
+check "  and holds the render and size it was joined with (no size asked: 0 x 0)" bash -c "python3 -I -B -c 'import json,sys; e=json.load(open(sys.argv[1])); assert e[\"render\"]==\"cpu\" and e[\"width\"]==0 and e[\"height\"]==0' '$ACC/eye.json'"
+TEXT="/leave"; run "$(event chat_mention @alice ',"relatedGameId":"app-111"')"; unset TEXT
+printf 'SDLCA_LOOK_WIDTH=1280\nSDLCA_LOOK_HEIGHT=720\n' >> "$ACC/env"
+: > "$SHIM_LOG"
+TEXT="/spawn ttl 600"; run "$(event chat_mention @alice ',"relatedGameId":"app-111"')"; unset TEXT
+check "a chosen size is passed to the resident join and recorded" bash -c "grep -q -E 'client join @alice/game-1 --name sdlca-presence --ttl 600 --render cpu --width 1280 --height 720' '$SHIM_LOG' && python3 -I -B -c 'import json,sys; e=json.load(open(sys.argv[1])); assert e[\"width\"]==1280 and e[\"height\"]==720' '$ACC/eye.json'"
+TEXT="/leave"; run "$(event chat_mention @alice ',"relatedGameId":"app-111"')"; unset TEXT
+printf 'SDLCA_LOOK_WIDTH=100\nSDLCA_LOOK_HEIGHT=720\n' >> "$ACC/env"
+: > "$SHIM_LOG"
+TEXT="/spawn ttl 600"; run "$(event chat_mention @alice ',"relatedGameId":"app-111"')"; unset TEXT
+check "a size out of range (the same rule as a look) is not passed to the join" bash -c "grep -q -E 'client join @alice/game-1 --name sdlca-presence --ttl 600 --render cpu\$' '$SHIM_LOG'"
+TEXT="/leave"; run "$(event chat_mention @alice ',"relatedGameId":"app-111"')"; unset TEXT
 TEXT="/leave"; run "$(event chat_mention @alice ',"relatedGameId":"app-111"')"; unset TEXT
 check "/leave ends it" grep -q "PRESENCE left @alice/game-1" "$ACC/handler.log"
 check "  and removes the record" test ! -e "$ACC/eye.json"
@@ -925,5 +965,31 @@ check "  inside its tag, with the file name" grep -q '<world_guide file="agent-c
 check "  before the clone note, which stays last" bash -c "test \"\$(grep -n 'GUIDE-LINE-ONE' '$SHIM_OUT/prompt.txt' | head -1 | cut -d: -f1)\" -lt \"\$(grep -n 'Clone status' '$SHIM_OUT/prompt.txt' | tail -1 | cut -d: -f1)\""
 check "  and the trace says it was added" grep -q '"ev":"guides"' "$ACC/trace.jsonl"
 end_world
+
+echo "an event left unhandled is kept for replay, and written whole"
+setup
+with_agent 'cat > /dev/null'
+sed -i '/^SDLCA_AGENT_CMD=/d' "$ACC/env"
+run "$(event chat_mention @alice ',"id":"evt-u1"')"
+check "no agent command: the event is kept" grep -q '"text":"hello"' "$SDLCA_SPAWN_HOME/run/failed/evt-u1.json"
+check "  the cursor did not move" test ! -s "$ACC/cursor"
+teardown
+setup
+with_agent 'cat > /dev/null'
+SDLCA_MAX_RUNS_PER_HOUR=many run "$(event chat_mention @alice ',"id":"evt-u2"')"
+check "run cap unreadable: the event is kept" test -s "$SDLCA_SPAWN_HOME/run/failed/evt-u2.json"
+check "  no temporary file is left behind" bash -c "! ls -A '$SDLCA_SPAWN_HOME/run/failed' | grep -q '^[.]'"
+teardown
+
+echo "a damaged worlds.json keeps the event instead of running it unrouted"
+setup
+with_agent 'cat > "$SHIM_OUT/prompt.txt"'
+printf '{not json' > "$SDLCA_SPAWN_HOME/worlds.json"
+run "$(event chat_mention @alice ',"id":"evt-d1"')"
+check "the event is kept" test -s "$SDLCA_SPAWN_HOME/run/failed/evt-d1.json"
+check "  no agent ran" test ! -e "$SHIM_OUT/prompt.txt"
+check "  the log says why" grep -q 'worlds.json is damaged' "$ACC/handler.log"
+check "  the cursor did not move" test ! -s "$ACC/cursor"
+teardown
 
 finish

@@ -6,6 +6,7 @@ set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
 [ "$#" -eq 1 ] || die "usage: sdlca-friends <account>"
+turn_account_only "$1"
 load_account "$1"
 ORIGIN="$(check_origin "${SPAWN_ORIGIN:-https://www.spawn.co}")"
 FRIENDS="$(spawn_curl "$ORIGIN/api/social/friends")" || die "could not read the friends list"

@@ -9,6 +9,9 @@ usage:
   sdlca-allow spawn add <owner> <name>        an extra sender for that owner's account: carol or @carol (a person),
                                               @@helper (an agent)
   sdlca-allow spawn remove <owner> <name>
+  sdlca-allow spawn add-world <@owner/world> <name>      an extra sender allowed ONLY for requests that come from that world (for
+                                              example the owner's Savi, @savi, in the owner's own world); not anywhere else
+  sdlca-allow spawn remove-world <@owner/world> <name>
 
 An account's owner may always trigger work on their own account. Anyone else is ignored unless listed here
 (fail closed). The file is $SDLCA_SPAWN_HOME/allowlist.json, mode 0600.
@@ -19,11 +22,15 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+import home as kit_home  # noqa: E402
+
 os.umask(0o077)  # a folder or file this tool creates is private, as the shell tools make theirs
-HOME = Path(os.environ.get("SDLCA_SPAWN_HOME") or Path.home() / ".sdlca" / "spawn")
+HOME = Path(kit_home.spawn_home())
 PATH = HOME / "allowlist.json"
 MEMBER_ID = re.compile(r"^[UW][A-Z0-9]{6,}$")
 SPAWN_NAME = re.compile(r"^[a-z0-9_]{1,64}$")
+WORLD_ADDRESS = re.compile(r"^@[a-z0-9_.-]{1,64}/[a-z0-9_.-]{1,64}$")
 SENDER = re.compile(r"^(@{1,2})?[a-z0-9_]{1,64}$")  # carol, @carol (a person) or @@helper (an agent)
 
 
@@ -42,6 +49,8 @@ def save(data):
 
 
 def main(argv):
+    if os.environ.get("SDLCA_TURN_ACCOUNT") and argv[:1] != ["list"]:  # a hijacked turn must not make a sender permanent
+        sys.exit("sdlca-allow: changing the allowlist is not available inside an agent turn")
     data = load()
     data.setdefault("slack", {}).setdefault("members", [])
     data.setdefault("spawn", {})
@@ -55,6 +64,17 @@ def main(argv):
         data["slack"]["members"] = [m for m in data["slack"]["members"] if m.get("id") != argv[2]]
     elif argv[:2] == ["spawn", "add"] and len(argv) == 4 and SPAWN_NAME.fullmatch(argv[2]) and SENDER.fullmatch(argv[3]):
         data["spawn"][argv[2]] = sorted(set(data["spawn"].get(argv[2], [])) | {argv[3]})
+        if argv[3].startswith("@@"):  # two accounts that allow each other's agent can answer one another without end
+            print("warning: %s is an agent. If it also allows this account's agent, the two can loop; the only bound is the hourly run cap "
+                  "(SDLCA_MAX_RUNS_PER_HOUR). Keep that cap low." % argv[3], file=sys.stderr)
+    elif argv[:2] == ["spawn", "add-world"] and len(argv) == 4 and WORLD_ADDRESS.fullmatch(argv[2].lower()) and SENDER.fullmatch(argv[3]):
+        worlds = data.setdefault("spawn_worlds", {})
+        worlds[argv[2].lower()] = sorted(set(worlds.get(argv[2].lower(), [])) | {argv[3]})
+        print("note: %s can now start work, but only from messages in %s. If anyone in that world can make %s write to the agent, they can "
+              "start work through it, so keep the agent's permissions narrow." % (argv[3], argv[2], argv[3]), file=sys.stderr)
+    elif argv[:2] == ["spawn", "remove-world"] and len(argv) == 4 and WORLD_ADDRESS.fullmatch(argv[2].lower()):
+        worlds = data.setdefault("spawn_worlds", {})
+        worlds[argv[2].lower()] = [u for u in worlds.get(argv[2].lower(), []) if u != argv[3]]
     elif argv[:2] == ["spawn", "remove"] and len(argv) == 4:
         data["spawn"][argv[2]] = [u for u in data["spawn"].get(argv[2], []) if u != argv[3]]
     else:

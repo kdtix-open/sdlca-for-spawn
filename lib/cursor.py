@@ -40,6 +40,32 @@ def should_advance(old, new):
     return new_key > old_key
 
 
+def write_durably(folder, path, text):
+    """Replace path with text so a power cut leaves the old file or the new one, never an empty one."""
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".cursor.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    try:
+        dir_fd = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+    except OSError:
+        pass
+
+
 def main(argv):
     if len(argv) != 3:
         sys.exit(__doc__)
@@ -57,11 +83,10 @@ def main(argv):
             old = ""
         if not should_advance(old, new):
             return
-        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".cursor.")
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(new)
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
+        folder = os.path.dirname(os.path.abspath(path))
+        if old:  # one step back, for a listener that finds the cursor empty after a power cut
+            write_durably(folder, path + ".prev", old)
+        write_durably(folder, path, new)
     finally:
         os.close(lock)
 

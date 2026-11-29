@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+# Daily housekeeping for every account (log rotation, old saved events, leftovers of a power cut, stale eye records, a status summary).
+# scripts/install.sh renders this file (replacing @CODE_DIR@) into ~/.config/systemd/user/. The timer starts it.
+[Unit]
+Description=SDLCA agent kit housekeeping
+
+[Service]
+Type=oneshot
+ExecStart=@CODE_DIR@/bin/sdlca-maint
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStartSec=300

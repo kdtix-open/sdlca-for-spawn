@@ -80,8 +80,16 @@ def is_running(pid):
         return True
 
 
-def wait_until_gone(pids, seconds=15.0):  # a stopped git is killed 3 seconds (TERM_GRACE) after it was asked: the rest is slack for a loaded machine
-    deadline = time.monotonic() + seconds
+def time_factor():
+    """TEST_TIME_FACTOR (default 1) stretches the waits that measure machine speed, for a slow or busy runner."""
+    try:
+        return max(1.0, float(os.environ.get("TEST_TIME_FACTOR", "1")))
+    except ValueError:
+        return 1.0
+
+
+def wait_until_gone(pids, seconds=30.0):  # a stopped git is killed 3 seconds (TERM_GRACE) after it was asked: the rest is slack for a loaded machine
+    deadline = time.monotonic() + seconds * time_factor()
     while time.monotonic() < deadline:
         if not any(is_running(pid) for pid in pids):
             return True
@@ -686,10 +694,10 @@ class OutputTests(RefreshCase):
 
     def test_a_timeout_of_zero_turns_it_off_and_runs_no_git_at_all(self):
         calls = os.path.join(self.tmp.name, "git-calls")
-        body = 'echo called >> "$GIT_CALLS"\nexec "$REAL_GIT" "$@"\n'
+        body = 'echo called >> "$RECORDER_CALLS"\nexec "$REAL_GIT" "$@"\n'
         self.push_from_other("greeting.txt", "two\n")
         before = self.head()
-        answer = self.refresh(env={"SDLCA_REFRESH_TIMEOUT": "0", "PATH": self.path_with(self.fake_git(body)), "GIT_CALLS": calls})
+        answer = self.refresh(env={"SDLCA_REFRESH_TIMEOUT": "0", "PATH": self.path_with(self.fake_git(body)), "RECORDER_CALLS": calls})
         self.assertAnswer(answer, "skipped", "off")
         self.assertFalse(os.path.exists(calls), "git was run")
         self.assertEqual(self.head(), before)
@@ -925,10 +933,11 @@ class TimeoutTests(RefreshCase):
                 full.update(env)
                 process = subprocess.Popen([sys.executable, "-I", "-B", REFRESH, *self.arguments()], env=full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                 self.addCleanup(process.kill)
-                deadline = time.monotonic() + 10
+                deadline = time.monotonic() + 30 * time_factor()
                 while time.monotonic() < deadline and not (os.path.exists(pids) and len(read_pids(pids)) == 2):
                     time.sleep(0.05)
-                started_pids = read_pids(pids)
+                started_pids = read_pids(pids) if os.path.exists(pids) else []
+                self.assertEqual(len(started_pids), 2, "the refresh did not start its git in time (a slow machine? set TEST_TIME_FACTOR)")
                 process.send_signal(number)
                 out, err = process.communicate(timeout=WATCHDOG)
                 self.assertEqual(process.returncode, 128 + number)
@@ -1326,6 +1335,19 @@ class HardeningTests(RefreshCase):
         # control: the shell does find it through such a PATH
         subprocess.run(["sh", "-c", "git --version"], env=dict(self.env, PATH=path), cwd=self.clone, capture_output=True, timeout=WATCHDOG)
         self.assertTrue(os.path.exists(self.marker), "control: a relative PATH entry did not find the planted program, so this test proves nothing")
+
+    def test_git_variables_that_trace_or_inject_settings_are_dropped(self):
+        environ = {"PATH": "/usr/bin", "GIT_TRACE_CURL": "1", "GIT_TRACE": "1", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_PARAMETERS": "'a.b=c'",
+                   "GIT_EXEC_PATH": "/tmp/x", "GIT_TEMPLATE_DIR": "/tmp/t", "GIT_SSL_NO_VERIFY": "1", "git_trace_packet": "1",
+                   "GIT_ALLOW_PROTOCOL": "https", "GIT_CONFIG_GLOBAL": "/x/gitconfig", "GIT_CONFIG_KEY_0": "core.pager", "HTTPS_PROXY": "http://proxy.invalid:3128"}
+        env = refresh.git_environment(environ, "/work/clone")
+        for name in ("GIT_TRACE_CURL", "GIT_TRACE", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_EXEC_PATH", "GIT_TEMPLATE_DIR", "GIT_SSL_NO_VERIFY", "git_trace_packet", "GIT_CONFIG_KEY_0"):
+            self.assertNotIn(name, env)
+        self.assertEqual(env["GIT_ALLOW_PROTOCOL"], "https")
+        self.assertEqual(env["GIT_CONFIG_GLOBAL"], "/x/gitconfig")  # a file name only: kept, so a test or an owner can isolate git
+        self.assertEqual(env["GIT_TERMINAL_PROMPT"], "0")
+        self.assertEqual(env["GIT_NO_LAZY_FETCH"], "1")
+        self.assertEqual(env["HTTPS_PROXY"], "http://proxy.invalid:3128")
 
     def test_only_absolute_path_entries_are_kept(self):
         self.assertEqual(refresh.safe_path(":.:bin:/usr/bin::/opt/x:./y:~/z"), "/usr/bin:/opt/x")
@@ -1832,8 +1854,8 @@ class AddressTests(RefreshCase):
     def counting_git(self):
         """The environment for a git that notes every call it is given. Returns it and the file the notes go to."""
         calls = os.path.join(self.tmp.name, "git-calls")
-        body = 'echo called >> "$GIT_CALLS"\nexec "$REAL_GIT" "$@"\n'
-        return {"PATH": self.path_with(self.fake_git(body)), "GIT_CALLS": calls}, calls
+        body = 'echo called >> "$RECORDER_CALLS"\nexec "$REAL_GIT" "$@"\n'
+        return {"PATH": self.path_with(self.fake_git(body)), "RECORDER_CALLS": calls}, calls
 
     def test_a_world_with_no_recorded_address_is_unverified_and_no_git_runs(self):
         self.push_from_other("greeting.txt", "two\n")

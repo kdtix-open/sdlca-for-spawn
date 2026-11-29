@@ -3,14 +3,31 @@
 # Test shim for curl: records the command line and any stdin config, and answers from canned JSON.
 # SHIM_LOG        file to append "ARGV: ..." / "STDIN: ..." / "BODY: ..." lines to
 # SHIM_FRIENDS    JSON returned for GET .../api/social/friends
+# SHIM_CURL_STATUS=<code>  answer with this HTTP status: like the real curl, exit 22 and print no body when the status is 400 or more
+#                          and --fail was passed (so a regression that drops --fail shows up); otherwise print the body
+# SHIM_CURL_EXIT=<n>       exit with this status and print nothing, like curl that timed out (28) or could not connect (7)
+# The method (-X) and the header names are logged ("METHOD:", "HEADER:"); the Authorization value never is, only that it was Bearer.
 set -u
 {
   printf 'ARGV: %s\n' "$*"
-  for a in "$@"; do :; done
+  prev=""
+  for a in "$@"; do
+    [ "$prev" = "-X" ] && printf 'METHOD: %s\n' "$a"
+    [ "$prev" = "-H" ] && printf 'HEADER: %s\n' "${a%%:*}"
+    prev="$a"
+  done
 } >> "${SHIM_LOG:-/dev/null}"
 # curl -K - reads its config from stdin
 if printf '%s ' "$@" | grep -q -- '-K -'; then
   printf 'STDIN: %s\n' "$(cat)" >> "${SHIM_LOG:-/dev/null}"
+fi
+if [ -n "${SHIM_CURL_EXIT:-}" ]; then
+  echo "curl: (${SHIM_CURL_EXIT}) simulated failure" >&2
+  exit "$SHIM_CURL_EXIT"
+fi
+if [ -n "${SHIM_CURL_STATUS:-}" ] && [ "$SHIM_CURL_STATUS" -ge 400 ] && printf '%s ' "$@" | grep -q -- '--fail '; then
+  echo "curl: (22) The requested URL returned error: $SHIM_CURL_STATUS" >&2
+  exit 22
 fi
 ME_DEFAULT='{"username":"alice","handle":"@@alice","actorClass":"human","linkedTo":null,"worlds":[{},{}]}'
 url="${*: -1}"

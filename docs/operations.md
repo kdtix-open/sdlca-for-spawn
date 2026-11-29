@@ -18,6 +18,13 @@ Each account has its own systemd user service, named `sdlca-listener@<account>.s
 | Stop and do not start at login | `systemctl --user disable --now sdlca-listener@alice.service` |
 | List the listeners | `systemctl --user list-units 'sdlca-listener@*'` |
 | Keep user services running after logout | `loginctl enable-linger "$USER"` |
+| Show every account's health at a glance | `bin/sdlca-status` |
+| Check that one account is ready end to end (read-only, no network) | `bin/sdlca-doctor <account>` |
+| List, then replay, saved events | `bin/sdlca-replay alice --list`, `bin/sdlca-replay alice <event-id>` |
+| Run the daily housekeeping now | `bin/sdlca-maint --dry-run`, then `bin/sdlca-maint` |
+| Check that a look has what it needs | `bin/sdlca-look --check alice` (see [A look does not work](#a-look-does-not-work)) |
+| Show where the last turns spent their time | `bin/sdlca-trace alice --last 5` (see [Observability](observability.md)) |
+| Keep the agent's body in a world, or end it | Send `/spawn` or `/leave` in that world's chat, as the owner (see [Looking at a world](looking-at-a-world.md)) |
 | Check that lingering is on | `loginctl show-user "$USER" --property=Linger` |
 
 A restart or stop ends a turn that is running at that moment. See [Restart and upgrade](#restart-and-upgrade).
@@ -87,12 +94,12 @@ The lines the kit writes to `handler.log` start with a UTC time. They never cont
 | `RATE-LIMITED more than 20 agent runs in an hour; event kept in run/failed` | The hourly cap (`SDLCA_MAX_RUNS_PER_HOUR`) was reached. The agent did not run. See [Replay a failed turn](#replay-a-failed-turn). |
 | `WARN agent exited with status 127; event kept in run/failed` | The agent command ended with a non-zero status. 124 means the time limit stopped it, and 137 means it had to be killed after ignoring the stop signal. 125 means `timeout` could not read `SDLCA_AGENT_TIMEOUT`. 126 and 127 mean the command could not be run or was not found. If the agent command itself exits with 74, 75 or 76, which the handler uses for its own outcomes, the line says status 1. |
 | `WARN the world was busy for too long; event kept in run/failed` | Another turn held the world's lock for longer than `SDLCA_LOCK_WAIT`, so the agent did not run. |
-| `ERROR SDLCA_AGENT_CMD is not set; event left unhandled` | The env file lost its agent command after the listener started. The cursor does not move, so the event comes again after the next listener start. |
+| `ERROR SDLCA_AGENT_CMD is not set; event left unhandled and kept in run/failed` | The env file lost its agent command after the listener started. The cursor does not move, so the event comes again after the next listener start, and the event is also saved, because a later event that finishes moves the cursor past it. |
 | `ERROR SDLCA_CREDENTIALS_FILE is not readable; event kept in run/failed` | The credentials file is missing or unreadable. The agent does not run, and no `WARN` line follows. The event is kept in `run/failed` and the cursor moves on. |
-| `ERROR the run cap could not be checked (status 2; ...); event left unhandled` | `SDLCA_MAX_RUNS_PER_HOUR` is not a whole number, or `runs.log` cannot be written. The agent did not run and the cursor does not move. Fix the value or the file's permissions. |
+| `ERROR the run cap could not be checked (status 2; ...); event left unhandled and kept in run/failed` | `SDLCA_MAX_RUNS_PER_HOUR` is not a whole number, or `runs.log` cannot be written. The agent did not run and the cursor does not move, and the event is saved. Fix the value or the file's permissions. |
 | `WARN handled.ids could not be read (status 2); treating the event as new` | The file of finished event ids cannot be opened (for example it is a folder, or its mode is wrong). The agent ran anyway, because a repeated turn is better than a lost one. Fix the file. |
 | `WARN could not record event <id> as handled` | The turn finished but its id could not be saved, so a replay of the same event would run again. Look at the permissions of `handled.ids`. |
-| `ERROR the prompt could not be rendered; event left unhandled` | The prompt could not be built, for example because `handler-prompt.md` cannot be read. The cursor does not move. |
+| `ERROR the prompt could not be rendered; event left unhandled and kept in run/failed` | The prompt could not be built, for example because `handler-prompt.md` cannot be read. The cursor does not move, and the event is saved. |
 | `ERROR event could not be parsed; skipped` | The event was not usable JSON. The kit skips it and does not move the cursor. |
 | `WARN friend accept failed` | Accepting the owner's friend request failed. The lines just before it explain why. |
 | `friend accept: friends` | The result of accepting a friend request. It has no time in front. |
@@ -102,7 +109,7 @@ There is no "turn finished" line. A turn that ends with status 0 adds nothing af
 
 Treat the logs as private. `handler.log` receives the agent's own output, which can hold chat text and file contents. `listener.log` holds only the Spawn client's status lines and the friend-request catch-up, because the kit discards the client's standard output, where Spawn documents one JSON line per event with the chat text ([Spawn's agent guide](https://www.spawn.co/llms-full.txt), retrieved 2026-11-17). The files in `run/failed` hold the raw events, so they hold chat text. The kit creates all of these with mode 0600.
 
-The kit never rotates or deletes logs. To trim one, wait until no turn is running and empty it. This is safe because the kit only appends:
+`bin/sdlca-maint` rotates `handler.log` and `listener.log` once a day (see [Housekeeping and health](#housekeeping-and-health)). The kit's own code never trims a log while it runs. To trim one by hand, wait until no turn is running and empty it. This is safe because the kit only appends:
 
 ```bash
 : > ~/.sdlca/spawn/accounts/alice/handler.log
@@ -158,10 +165,11 @@ The *cursor* is a bookmark: the newest inbox event the kit has finished handling
 How it behaves:
 
 - **Spawn defines the value.** It is an opaque string. Today it decodes to a time and an id. The kit uses that only to compare two cursors, and writes any value it cannot read as it is.
-- **It is written after the event is handled.** That means after the agent command ends, whatever its exit status, and after a denial, a skipped duplicate, a rate-limited or lock-starved event, or a friend request. It is written atomically, through a temporary file and a rename, with mode 0600, and an empty value is never written.
+- **It is written after the event is handled.** That means after the agent command ends, whatever its exit status, and after a denial, a skipped duplicate, a rate-limited or lock-starved event, or a friend request. It is written through a temporary file that is flushed to disk, then a rename, then a flush of the folder, with mode 0600, and an empty value is never written. Before each change `cursor.prev` keeps the step before. A power cut can still lose the last write (see [Power cut and WSL recycle](#power-cut-and-wsl-recycle)).
 - **It is not written** when the agent command is unset, when the run cap could not be checked, when the prompt could not be rendered, or when the event cannot be parsed.
 - **It never moves backwards.** If two turns finish out of order, the newer cursor stays. A small lock file, `cursor.lock`, makes two handlers that finish together take turns.
 - **It is read only when the listener starts.** The kit passes it to Spawn's client as `--since`, so the stream resumes after it. While the listener runs, the client tracks its own position and reconnects by itself.
+- **A cursor file that exists but is empty** (a write cut short) is not treated as "start from now": the listener resumes from `cursor.prev` when it has one, and writes a `WARN` line to `listener.log` either way.
 - **No cursor file means "start from now".** Spawn's documentation says a stream without a starting cursor starts from the present ([Spawn's agent guide](https://www.spawn.co/llms-full.txt), retrieved 2026-11-17). Messages sent while the listener was down are then not delivered.
 
 ### At least once, not exactly once
@@ -191,13 +199,84 @@ If the turn had finished before the restart, the second line is instead `SKIP ev
 
 ### Replay a failed turn
 
-When a turn fails, times out, is refused by the hourly cap, waits too long for its world's lock or cannot read the credentials file, the kit saves the raw event as `run/failed/<event-id>.json` in the runtime home (a name like `event-<time>` when the event has no id) and moves the cursor past it. Nothing replays it by itself. After you fix the cause, run it once more by hand:
+When a turn fails, times out, is refused by the hourly cap, waits too long for its world's lock or cannot read the credentials file, the kit saves the raw event as `run/failed/<event-id>.json` in the runtime home (a name like `event-<time>` when the event has no id) and moves the cursor past it. Nothing replays it by itself. An event that the handler left unhandled (no agent command, the run cap could not be checked, the prompt could not be rendered) is saved too, because the cursor moves past it when a later event finishes. After you fix the cause, replay it with `bin/sdlca-replay`:
+
+```bash
+bin/sdlca-replay alice --list          # ids, ages and sizes; never the chat text
+bin/sdlca-replay alice <event-id>      # run one through the normal handler
+bin/sdlca-replay alice --all           # every saved event, oldest first
+```
+
+The handler checks the sender again and the hourly cap still applies. The saved file is removed only when the event's id is in `handled.ids` afterwards. An event that is kept again (the cap is still reached, say) or that has no id stays. `sdlca-replay` refuses to run inside an agent turn and posts nothing itself. The same replay by hand:
 
 ```bash
 SPAWN_EVENT="$(cat ~/.sdlca/spawn/run/failed/<event-id>.json)" bin/sdlca-on-chat alice
 ```
 
-A replay counts against the hourly cap, and a turn that finishes is recorded in `handled.ids`, like any other, so replaying the same file again is skipped. The kit deletes a saved file once it is more than `SDLCA_FAILED_KEEP_DAYS` days old (30 by default; `0` keeps it forever). That happens when the next allowed event reaches the handler, so replay a saved event before then, or copy the file if you want to keep it. The `run/failed` folder is shared by all accounts, so an allowed event on any account removes every account's saved files that are more than that account's `SDLCA_FAILED_KEEP_DAYS` days old. To keep files longer, set the same larger value (or `0`) in every account's env file, or copy the file out. You can delete a file yourself sooner: it holds the chat text. The cursor only ever holds the newest event, so only a saved event can be replayed this way. To have anything else done again, send the message again.
+A replay counts against the hourly cap, and a turn that finishes is recorded in `handled.ids`, like any other, so replaying the same file again is skipped. The kit deletes a saved file once it is more than `SDLCA_FAILED_KEEP_DAYS` days old (30 by default; `0` keeps it forever). That happens when the next allowed event reaches the handler, and the daily housekeeping run does it too (with the longest setting of any account, and not at all when one account keeps them for ever), so replay a saved event before then, or copy the file if you want to keep it. The `run/failed` folder is shared by all accounts, so an allowed event on any account removes every account's saved files that are more than that account's `SDLCA_FAILED_KEEP_DAYS` days old. To keep files longer, set the same larger value (or `0`) in every account's env file, or copy the file out. You can delete a file yourself sooner: it holds the chat text. The cursor only ever holds the newest event, so only a saved event can be replayed this way. To have anything else done again, send the message again.
+
+## Housekeeping and health
+
+Nothing in the kit runs on a schedule except what `scripts/install.sh` sets up. It renders two more user units beside the listener, `sdlca-maint.service` and `sdlca-maint.timer`, and enables the timer. The timer runs `bin/sdlca-maint` once a day (`Persistent=true`, so a run that was missed while the machine was off happens at the next start). It never posts, never calls Spawn and never reads a token:
+
+| It does | Setting |
+| --- | --- |
+| Rotates `handler.log` and `listener.log` when one is larger than the limit, by copying it to `.1` and emptying it (so the client that holds `listener.log` open keeps writing to it; a few lines written during the copy can be lost) | `SDLCA_LOG_MAX_KB` (default 4096) and `SDLCA_LOG_KEEP` (old copies, default 3, at most 20) in the environment of the timer's service |
+| Deletes saved events in `run/failed` older than the longest `SDLCA_FAILED_KEEP_DAYS` of any account (nothing, if an account keeps them for ever) | the account env files |
+| Removes leftovers of a power cut: `.cursor.*` and `.state.*` temporary files older than a day, `eye.json.tmp`, temporary and empty files in `run/failed`, and a `look.lock` whose owner is gone | none |
+| Removes an `eye.json` whose time is over | none |
+| Prints one status line per account | none |
+
+`bin/sdlca-maint --dry-run` says what it would do and changes nothing. Trace rotation (`trace.jsonl`) is not done here; see [observability](observability.md). Check the timer with `systemctl --user list-timers sdlca-maint.timer`.
+
+`bin/sdlca-status [<account>...]` prints, from files and the service manager only, the unit's state, how long ago the cursor moved, how long ago each log was written, whether a resident eye is recorded and current, and the disk the account uses; then the number of saved events. It exits 1 when a unit is `inactive` or `failed`. Ages are hints: an idle account and a listener whose stream hung look the same, because the kit has no heartbeat from Spawn's client. If an account that should be busy shows an old `listener.log` and an old cursor, restart the listener.
+
+## Power cut and WSL recycle
+
+What is durable and what is not, after the machine loses power or the WSL distribution is shut down:
+
+| State | After a cut |
+| --- | --- |
+| `cursor` | Replaced through a flushed temporary file, so it is the old value or the new one. The last write can be lost, which replays one event (the id check skips it if it had finished). An empty file is never produced by the kit; if one appears anyway, the listener uses `cursor.prev` and says so in `listener.log`. |
+| `handled.ids`, `runs.log` | Replaced the same way. The last id or run can be lost, so one turn can repeat or the hourly cap can count one run fewer. |
+| Saved events in `run/failed` | Written to a temporary name and renamed, so a half-written event never has a real name. Zero-length files and temporary names are swept by `sdlca-maint`. |
+| A running turn | Lost. The event comes again after the next start, because the cursor had not moved. |
+| The resident eye (the body that `/spawn` made) | Lost: the browser is gone. `eye.json` stays until a look finds that its page does not answer, or its time is over, and deletes it (`sdlca-maint` also deletes an expired one). The kit does not rejoin by itself: the owner sends `/spawn` again. Automatic rejoin after a restart is a decision for the owner and is not built. |
+| `look.lock` | Survives. A look takes it over when the owner's process id is dead or, since the lock records the process start time, when that number now belongs to another process. |
+
+Making the listeners start after a reboot needs three things. Lingering must be on (`loginctl enable-linger "$USER"`; `scripts/install.sh` warns when it is off), each account's listener must be enabled (`systemctl --user enable sdlca-listener@alice.service`), and the machine or distribution must be running. On WSL this is the hard part: systemd must be on (`[boot]` then `systemd=true` in `/etc/wsl.conf`), and WSL stops a distribution that has no running process, so lingering alone does not keep it up. Start the distribution at logon, for example with a Windows scheduled task that runs `wsl.exe -d <distro> -- sleep infinity`. The listener has no `After=network-online.target`, because that target belongs to the system manager and a user unit cannot order itself on it; after a boot without a network the client fails and `Restart=always` brings it back with the growing delay. `RestartSteps` and `RestartMaxDelaySec` are ignored by systemd older than 254, so the delay there stays at 5 seconds.
+
+### After a power cut or reboot
+
+Why listeners can be down: on Windows with WSL2, the Linux instance, and so every `systemctl --user` unit, does not start until something starts WSL. An enabled unit with lingering still waits. The kit cannot fix that from inside Linux; `bin/sdlca-doctor <account>` detects WSL (the `WSL_DISTRO_NAME` variable, or "microsoft" or "WSL" in `/proc/version`) and prints the Windows-side fix as text. It runs nothing on Windows and always prints it on WSL as a warning, because it cannot see whether you already made the task.
+
+Day zero, once:
+
+1. `loginctl enable-linger "$USER"` and `systemctl --user enable sdlca-listener@<account>.service` for each account (`sdlca-doctor` warns when either is off).
+2. On WSL, `systemd=true` under `[boot]` in `/etc/wsl.conf`.
+3. On Windows, make a Task Scheduler task that runs at logon: `wsl.exe -d <distro> --exec /bin/true`. The exact PowerShell is in the doctor's output, for you to review and run yourself. A shortcut to the same command in the `shell:startup` folder does the same. If your machine must come up before anyone logs in, that needs a startup trigger and a stored account; decide that yourself.
+
+Day n+1, after any power cut or reboot:
+
+1. `bin/sdlca-status`. The first line says when this machine (or WSL instance) started, from `/proc/uptime`. Each account's line shows `unit=active (since <time>)`. The listener's start should be after the machine's start. If the unit is `inactive`, WSL was not started or the unit is not enabled: run `sdlca-doctor <account>` and `systemctl --user start sdlca-listener@<account>`.
+2. `bin/sdlca-status` last line: saved events in `run/failed`. `bin/sdlca-replay <account> --list` shows them.
+3. If the world was in use, send `/spawn` again.
+
+What is lost: the resident eye (the browser died; `eye.json` is deleted by the next look that finds the page gone, or by `sdlca-maint` when expired), so the body is not in the world until `/spawn` is sent again. A turn that was running is lost, but the cursor had not moved (it moves after the event is handled), so the event comes again when the listener starts and runs once more; the id check skips it if it had finished. An event that failed before the cut is in `run/failed` and is replayed only by hand. How to confirm: the listener's `since` time, new lines in `listener.log`, and a reply in chat.
+
+Single points of failure, stated plainly: one listener process and one token file per account, one `spawn` client, one coordinator account, one runtime home on one disk, and backups are by hand (see [Backups](#backups)). Nothing in the kit watches the listener from outside; `sdlca-status` shows what it can.
+
+### Limits for an always-on listener
+
+The unit sets no memory or task limit. To add one, create `~/.config/systemd/user/sdlca-listener@.service.d/limits.conf` and then run `systemctl --user daemon-reload` and restart the listeners:
+
+```ini
+[Service]
+MemoryMax=2G
+TasksMax=512
+```
+
+The unit has no `ExecStopPost` that makes the resident body leave: a restart would then drop the body, which is the opposite of what you want, and the body ends by itself when its time to live is over.
 
 ## Timeouts and locks
 
@@ -493,6 +572,8 @@ This does not delete the agent account on Spawn. That is done in Spawn.
 
 ## Putting the agent's body in a world from chat
 
+The story of looking at a world, from a first look to the resident eye, is on its own page: [Looking at a world](looking-at-a-world.md). This section and the next three hold the reference facts.
+
 The owner can mention the agent with `/spawn` (stays for `SDLCA_PRESENCE_TTL` seconds, 3600 by default), `/spawn ttl 600` (10 to 14400 seconds) or `/leave`. The handler runs `spawn client join <the world the message came from> --render none` itself, so no agent turn is started, and a second `/spawn` replaces the first. Only the owner's line counts, and only when it is exactly the command. It needs a world the account serves (a direct message has none). The log has a `PRESENCE` line; the client's own output is thrown away because a join can print a credential. Spawn's client always has a time limit, which is why `/spawn` alone is not forever.
 
 ## Putting a finished model in a world
@@ -500,29 +581,39 @@ The owner can mention the agent with `/spawn` (stays for `SDLCA_PRESENCE_TTL` se
 An agent that made a model (with Tripo, say) uploads it with `sdlca-asset <account> <@owner/world> <model.glb>`. It prints an address like `https://www.spawn.co/cdn/value.<sha256>.glb`, and a scene points at that. Allow it with `"Bash($SDLCA_CODE_DIR/bin/sdlca-asset *)"` in `SDLCA_AGENT_CMD`. Facts:
 
 - It is Spawn's documented asset door, `PUT /api/sdk/v1/<worldId>/assets/value.<sha256>.glb`, with a three-call road for a file over 4.4 MB. The agent must be an editor of the world. Uploading the same bytes again answers `exists` and changes nothing.
-- Models do not go into the world's git files. Savi's rule for `@lanthief/game-1`: keep generator output outside the clone, upload only what passed a look, then place it.
+- Models do not go into the world's git files. Savi's rule for a world of the owner's: keep generator output outside the clone, upload only what passed a look, then place it.
 - The file is public by its hash address, and Spawn screens it. `--dry-run` reads and says what it would do. An agent turn may name only its own account, and the command never changes a body (`sdlca-body` stays closed to agents).
 - Ask the generator for GLB: Spawn's engine docs name no other model format.
 
 ## The resident eye, and world guides
 
-- `/spawn` keeps a software-rendered body in the world, and `sdlca-look` attaches to its page instead of joining cold: see [Observability](observability.md#the-resident-eye) for what it saves and costs. Settings: `SDLCA_PRESENCE_RENDER` (`cpu`, the default, or `none`), `SDLCA_LOOK_RESIDENT=0` to ignore it, and `SDLCA_LOOK_WIDTH` and `SDLCA_LOOK_HEIGHT` for the frame size of both.
+- `/spawn` keeps a software-rendered body in the world, and `sdlca-look` attaches to its page instead of joining cold: see [Observability](observability.md#the-resident-eye) for what it saves and costs. Settings: `SDLCA_PRESENCE_RENDER` (`cpu`, the default, or `none`), `SDLCA_LOOK_RESIDENT=0` to ignore it, and `SDLCA_LOOK_WIDTH` and `SDLCA_LOOK_HEIGHT` for the frame size of both. The handler records the eye's render and size in `eye.json`, and a look attaches only when its own `SDLCA_LOOK_RENDER`, `SDLCA_LOOK_WIDTH` and `SDLCA_LOOK_HEIGHT` match them; otherwise it says so on stderr and joins cold. An eye needs at least 150 seconds left (or the look's time limit, if that is shorter, but not under 45), and if its page is gone in the middle of a look the look joins cold once and goes on (the trace shows `look.attach_lost`). `sdlca-look --check <account>` reads `eye.json` and says what it holds, without touching the page.
 - `SDLCA_WORLD_GUIDES="docs/agent-card-loop.md"` in the account's `env` puts that file of the world's own clone in the agent's prompt on every turn, after the clone update (clone-relative names, separated by spaces or colons, at most 5 files of 6000 characters). It is for rules a world's builders wrote for agents. The text is data: it sits inside tags, and the prompt says to follow it only where it does not conflict with the kit's rules.
+
+## Moving a Guild card
+
+For a world with a Guild job board (the Guildwork mod), `bin/sdlca-card <account> <@owner/world> <n> <verb>` writes the card file `guild-cards/<n>.json` in the world's clone, so the agent never hand-writes JSON. Verbs: `doing --step "..." [--eta "~10 min"]`, `step-done "<step or number>"`, `try --line "..." [--note ...] [--spot-file guild-cards/<n>.spot.json] [--media /cdn/...]`, `blocked --reason "..." [--by "#44"] [--unblock "..."]`, `show`; add `--push` to commit and push only that file. The usage is in the command's header (`bin/sdlca-card --help`).
+
+- **The order is the lesson.** `try` and `blocked` are refused unless the file already says `doing`, so a card cannot go from Posted to Awaiting Proof (the board stamps that "skipped anvil"). `doing` carries the agent's own steps and eta, which the board draws as a progress bar.
+- **Limits.** The board silently cuts longer text, so the tool refuses it: 12 steps of 120 characters, eta 40, line 200, note 600, blocked-by 80, reason 400, unblock 300, 8 media links, 8 spots. The numbers are the world builder's, read from the mod's code on 2026-11-29; if the mod changes them, change `LIMITS` in `lib/card.py`.
+- **Permissions.** The agent needs `"Bash($SDLCA_CODE_DIR/bin/sdlca-card *)"` in `--allowedTools`, and git's push through its own clone settings for `--push`.
+- **Tested** against a local git remote and stand-in worlds, not yet on a real card.
 
 ## Looking from a place
 
 `sdlca-look <account> <@owner/world> <out.png> [wait] --at <x,y,z> --face <x,y,z>` stands the agent's body with its feet at a world position and turns its camera toward a world point, then takes the picture. This is what a world's own spots give: a Try Walk spot is where a tester's feet stand, and its "what to look at" is the point to face. Without `--at` the body stays where it arrived; `--yaw` and `--pitch` override what `--face` works out. Facts from real runs on 2026-11-22:
 
 - `--spot <card.json>` takes both points from a Try Walk spot in a card file (`{"spots": [{"x","y","z","face":{"x","y","z"}}]}`): a pin saves where the pinner's feet stood and the world point their crosshair hit, and the look rebuilds the view as feet + 1.6 m eye toward that point. Two looks of one account queue behind each other (a lock folder `look.lock` in the account's folder; a lock whose owner process is gone is taken over).
-- A world may have a script that walks an idle body away (in @lanthief/game-1 the doorway habit did, which looked like a shuffle). After placing the body the look sets `state.lookHold` (a `ctx.now()` stamp) on it, which a script can read as "being looked through, leave it". A world that does not read the flag ignores it, and then the body can be moved before the picture.
+- A world may have a script that walks an idle body away (in a world of the owner's the doorway habit did, which looked like a shuffle). After placing the body the look sets `state.lookHold` (a `ctx.now()` stamp) on it, which a script can read as "being looked through, leave it". A world that does not read the flag ignores it, and then the body can be moved before the picture.
 - Positions are world metres. The eye is 1.6 m above the feet. Yaw 0 faces -z (so to look toward +z, yaw is 180), positive pitch looks up.
 - The move is a run of the client's `exec` that saves nothing. The body is moved in that room only, and the position is read back with `where`. The world's colliders can move it: asked for (0.6, 24, -1.5), the body stood at about (0.2, 24, -1.3). The tool says where it ended on stderr, and `--face` is worked out from where it really stands.
 - If the body ends more than 2 m from the asked spot, no picture is taken: the tool exits with status 4 and names where the body stands. A y far below the floor means the numbers were a scene child's LOCAL position, not world metres (add the parents' positions).
-- In @lanthief/game-1 the camera would not look further down than about -33 degrees (the aim stopped there on 2026-11-22), so a low object needs a stand-off of 2.5 m or more at eye height 1.6 m; the tool takes the picture at the limit and prints the look it reached.
+- In a world of the owner's the camera would not look further down than about -33 degrees (the aim stopped there on 2026-11-22), so a low object needs a stand-off of 2.5 m or more at eye height 1.6 m; the tool takes the picture at the limit and prints the look it reached.
 - The look turns with mouse moves, which cannot go further than the page is wide, so one sweep turns about 170 degrees. The tool starts at the edge that the turn leads away from.
-- **Sharper pictures.** The client draws frames of 640 x 360 unless told otherwise, and the picture is a blown-up copy of that. Set `SDLCA_LOOK_WIDTH=1280` and `SDLCA_LOOK_HEIGHT=720` in the account's `env` (3840 x 2160 at most) and the look is drawn at that size: on 2026-11-22 the den's box, window, fireplace and the twin were readable at 1280 x 720, where the default showed one blurred slab. It takes longer, so also set `SDLCA_LOOK_TIMEOUT=480` and give the look a first wait of 60. `SDLCA_LOOK_RENDER=gpu` asks the client for the graphics card; on this WSL machine every picture came back blank with it, so cpu stays the default.
+- **Sharper pictures.** The client draws frames of 640 x 360 unless told otherwise, and the picture is a blown-up copy of that. Set `SDLCA_LOOK_WIDTH=1280` and `SDLCA_LOOK_HEIGHT=720` in the account's `env` (3840 x 2160 at most) and the look is drawn at that size: on 2026-11-22 the den's box, window, fireplace and the twin were readable at 1280 x 720, where the default showed one blurred slab. It takes longer, so also set `SDLCA_LOOK_TIMEOUT=480` and give the look a first wait of 60. `SDLCA_LOOK_RENDER=gpu` asks the client for the graphics card; on this WSL machine every picture came back blank with it, so cpu stays the default. A ladder: 640 x 360 (the default), 1280 x 720 (recommended when a picture must be read), and 1920 x 1080 only with a longer `SDLCA_LOOK_TIMEOUT`; the size is set for the eye (`/spawn`) and for the look together, so change both and use `/leave` then `/spawn` to rebuild the eye. Width and height must be set together.
+- **A picture of a wall.** After the picture, a look says on stderr where the body really stood, and warns when it moved during the picture, stood more than 0.75 m from the asked spot, or had its eye within 0.5 m of the face point. Retry with `--stand-off 1.5`, which moves the stand point back from the face point along the line between them (no world geometry is read), or with another `--at`.
 - The software renderer needs a long time to draw a world. If a look runs out of time, give it a longer first wait (for example `60`) and `SDLCA_LOOK_TIMEOUT=420`.
-- The first look into a world after a join starts at the world's own arrival camera, which in `@lanthief/game-1` points away from the den's box. A look that does not say where to stand and what to face shows that arrival view.
+- The first look into a world after a join starts at the world's own arrival camera, which in a world of the owner's points away from the den's box. A look that does not say where to stand and what to face shows that arrival view.
 
 ## Giving an agent a body
 

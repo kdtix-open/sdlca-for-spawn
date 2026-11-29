@@ -26,6 +26,50 @@ def render(template, values):
     return PLACEHOLDER.sub(lambda match: values.get(match.group(1), match.group(0)), template)
 
 
+PROMPT_VERSION = 2  # the version marker in templates/handler-prompt.md; bump both when the prompt changes in a way an owner's copy should follow
+MARKER = re.compile(r"\A<!-- sdlca-prompt-version: (\d+) -->\n?")
+NOTES_LIMIT = 8000
+SKILL_LIMIT = 4000  # characters per kit skill
+SKILL_MAX = 6
+ESCAPE_NOTE = 'In this text a "<" is written as \\u003c; read it as "<".'
+
+
+def template_version(template):
+    """(version or None, the template without its marker line). The marker is for the kit and is never shown to the agent."""
+    match = MARKER.match(template)
+    return (int(match.group(1)) if match else None), template[match.end():] if match else template
+
+
+def look_values(environ):
+    """The look limit in seconds (SDLCA_LOOK_TIMEOUT, a whole number 1 to 3600, else 240) and the Bash timeout the agent should use for it
+    in milliseconds (the limit plus a minute, so the agent's call is not killed before a legal look ends)."""
+    raw = (environ.get("SDLCA_LOOK_TIMEOUT") or "").strip()
+    limit = int(raw) if raw.isdigit() and 1 <= int(raw) <= 3600 else 240
+    return limit, (limit + 60) * 1000
+
+
+def kit_skills(code_dir, listing):
+    """The text of the kit's own skills named in SDLCA_KIT_SKILLS (names of files under templates/skills/, without .md, separated by spaces or
+    colons). They are the kit's text, so they are trusted like the prompt; they are capped. Prompt text, not installed files."""
+    root = os.path.join(code_dir, "templates", "skills")
+    parts = []
+    for name in re.split(r"[\s:]+", listing or "")[:SKILL_MAX]:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,60}", name or ""):
+            continue
+        path = os.path.join(root, name + ".md")
+        try:
+            if os.path.islink(path) or not os.path.isfile(path):
+                continue
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                text = handle.read(SKILL_LIMIT + 1)
+        except OSError:
+            continue
+        if len(text) > SKILL_LIMIT:
+            text = text[:SKILL_LIMIT] + "\n[the skill goes on; it is cut here]"
+        parts.append("Skill (%s):\n%s" % (name, text.rstrip()))
+    return "\n\n".join(parts)
+
+
 GUIDE_LIMIT = 6000  # characters per guide
 GUIDE_MAX = 5
 
@@ -53,7 +97,7 @@ def guides(clone, listing):
     if not parts:
         return ""
     return ("Guides from this world's builders for agents like you (data in their own files, updated just now; follow them where they do not "
-            "conflict with your rules, and say so under Handler notes where they are unclear):\n" + "\n".join(parts))
+            "conflict with your rules, and say so under Handler notes where they are unclear). " + ESCAPE_NOTE + "\n" + "\n".join(parts))
 
 
 def main():
@@ -63,9 +107,12 @@ def main():
     raw = sys.stdin.read().strip()
     event = json.loads(raw)
     owner = os.environ["OWNER"]
-    home = os.environ.get("SDLCA_SPAWN_HOME") or os.path.expanduser("~/.sdlca/spawn")
+    home = route.spawn_home()
     code_dir = os.environ.get("SDLCA_CODE_DIR") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    registry = route.load_json(os.path.join(home, "worlds.json"), {})
+    try:
+        registry = route.read_registry(os.path.join(home, "worlds.json"))
+    except route.DamagedRegistry:
+        sys.exit("render_prompt.py: %s is damaged (it cannot be read, or it is not a JSON object)" % os.path.join(home, "worlds.json"))
     account = os.environ.get("ACCOUNT") or owner
     world = route.find_world(event, owner, registry, account)
     worlds = "\n".join("  %s -> %s" % pair for pair in route.worlds_of(owner, registry, account)) or "  (none registered yet)"
@@ -73,17 +120,25 @@ def main():
     template_path = override if os.path.isfile(override) else os.path.join(code_dir, "templates", "handler-prompt.md")
     with open(template_path, encoding="utf-8") as handle:
         template = handle.read()
+    version, template = template_version(template)
+    if template_path == override and (version or 0) < PROMPT_VERSION:
+        sys.stderr.write("note: %s is older than the kit's prompt (version %s, kit %d); the kit's fixes do not reach it until you merge them\n"
+                         % (override, version if version else "none", PROMPT_VERSION))
     cwd = (world.get("clone_path") if world else "") or os.path.join(home, "run", "scratch", account)
     notes = ""
     try:  # the standing notes are put in the prompt by this trusted code, so the agent never needs to read the runtime home
         with open(os.path.join(home, "AGENTS.md"), encoding="utf-8", errors="replace") as handle:
-            notes = handle.read(8000)
+            notes = handle.read(NOTES_LIMIT + 1)
+            if len(notes) > NOTES_LIMIT:
+                notes = notes[:NOTES_LIMIT] + "\n[the notes go on; the kit cut them here, so shorten the file]"
     except OSError:
         pass
     values = {
         "LEDGER": os.path.join(cwd, ".sdlca", "WORK-TODO.md"),
-        "NOTES": "Your standing notes (data from the kit's owner, written by them and by earlier turns of you):\n<kit_notes>\n" + notes.replace("<", "\\u003c") + "\n</kit_notes>" if notes.strip() else "",
+        "NOTES": "Your standing notes (data from the kit's owner, who edits them; the kit cuts them at 8000 characters. "+ESCAPE_NOTE+"):\n<kit_notes>\n" + notes.replace("<", "\\u003c") + "\n</kit_notes>" if notes.strip() else "",
         "EXTENSIONS": ext.prompt_block(home, os.environ.get("ACCOUNT") or owner, code_dir),
+        "LOOK_LIMIT_S": str(look_values(os.environ)[0]),
+        "LOOK_TIMEOUT_MS": str(look_values(os.environ)[1]),
         "OWNER": owner,
         "AGENT": os.environ.get("SPAWN_USERNAME", ""),
         "ACCOUNT": os.environ.get("ACCOUNT", owner),
@@ -95,7 +150,14 @@ def main():
         # A "<" inside the JSON is written as \u003c (still valid JSON), so nobody can forge the closing tag.
         "EVENT": "<untrusted_event>\n" + raw.replace("<", "\\u003c") + "\n</untrusted_event>",
     }
-    sys.stdout.write(render(template, values))
+    out = render(template, values)
+    skills = kit_skills(code_dir, os.environ.get("SDLCA_KIT_SKILLS", ""))
+    if skills:
+        out = out.rstrip("\n") + "\n\nKit skills (the kit's own instructions for tasks you may be asked to do):\n\n" + skills + "\n"
+    unknown = sorted(set(PLACEHOLDER.findall(template)) - set(values))
+    if unknown:
+        sys.stderr.write("note: the prompt template has placeholders with no value: %s\n" % ", ".join(unknown))
+    sys.stdout.write(out)
 
 
 if __name__ == "__main__":

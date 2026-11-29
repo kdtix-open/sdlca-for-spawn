@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Move a Guild card with its card file, so nobody hand-writes JSON: guild-cards/<n>.json in a world's clone (the Guildwork mod reads it).
+#
+# usage: sdlca-card <account> <@owner/world> <n> doing   --step "<text>" [--step ...] [--eta "<text>"] [--push]
+#        sdlca-card <account> <@owner/world> <n> step-done "<step text or its number>" [--push]
+#        sdlca-card <account> <@owner/world> <n> try     --line "<what to look at>" [--note "<text>"] [--media <url>]... [--push]
+#                                                        [--spot-file <file in the clone> | --spot x,y,z [--face x,y,z] [--spot-name "<text>"] [--spot-do "<text>"]]
+#        sdlca-card <account> <@owner/world> <n> blocked --reason "<text>" [--by "<#n or @@agent>"] [--unblock "<text>"] [--push]
+#        sdlca-card <account> <@owner/world> <n> show
+#
+# The order is the lesson: Posted -> On the Anvil (doing) -> Awaiting Proof (try). `doing` comes first, with your own steps and an eta. `try` and
+# `blocked` are refused unless the card file already says `doing`, so a card cannot skip the anvil. `blocked` puts the card in the Blocked column.
+# `step-done` flips one step and writes the whole list back (the board replaces the list on each push). The file's `by` is always this
+# account's agent. Limits (the board cuts longer text silently, so this tool refuses it instead): at most 12 steps of 120 characters, eta 40,
+# line 200, note 600, blocked-by 80, reason 400, unblock 300, at most 8 media links (/cdn/... or https://...), at most 8 spots (name 28, do 160).
+# Without --push only the file is written. With --push the tool then commits that one file and pushes the current branch, with the clone's own
+# git settings; it never adds anything else. The world must be one this account serves (worlds.json). Inside an agent turn only the turn's own
+# account may be named. The card file's format is the world's (docs/guildwork-work in the world); this tool does not change the world's rules.
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
+
+case "${1:-}" in
+  -h | --help) usage_header "$0"; exit 0 ;;
+esac
+[ "$#" -ge 4 ] || die "usage: sdlca-card <account> <@owner/world> <n> <doing|step-done|try|blocked|show> ...   (try --help)"
+if [ -n "${SDLCA_TURN_ACCOUNT:-}" ] && [ "$1" != "$SDLCA_TURN_ACCOUNT" ]; then
+  die "inside an agent turn only the turn's own account ($SDLCA_TURN_ACCOUNT) may be named"
+fi
+load_account "$1"
+shift
+exec python3 -I -B "$SDLCA_CODE_DIR/lib/card.py" "$@"
