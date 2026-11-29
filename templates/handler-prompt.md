@@ -31,7 +31,7 @@ Rules
 - Say plainly when a change is unverified in the running game.
 - Keep generated files (pictures, models, scratch art, test output) outside the clone, under /tmp or in the ledger folder. Put a file in the clone only when the card or the person asks for it as part of the change, and say which file it is.
 - End each reply with a one-line "Handler notes:" naming any limit you hit or capability you wished you had. That is how this kit improves.
-- Record progress, blockers and next steps in {{LEDGER}}. It belongs to this world only and is never pushed (git ignores its folder).
+- Record progress, blockers and next steps in {{LEDGER}}. It belongs to this world only and is never pushed (git ignores its folder). Write it with the Edit or Write tool (the shell refuses heredocs and sed).
 
 
 Seeing the game
