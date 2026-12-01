@@ -371,9 +371,8 @@ def read_image(path):
     return data, found
 
 
-def read_model(path):
-    """The bytes of a glTF binary (.glb) model, or a stop: its header must say glTF version 2 and the length of the file it is in."""
-    data = read_plain_file(path, MAX_MODEL_BYTES, "model", "the 25 MB this tool carries")
+def check_model(data, path):
+    """Data that must be a glTF binary (.glb) model, or a stop: its header must say glTF version 2 and the length of the file it is in."""
     if len(data) < 20 or data[:4] != b"glTF":
         raise Refuse("%s is not a glTF binary (.glb) model (the file's own first bytes decide, not its name)" % clean(path, 200))
     version, length = struct.unpack("<II", data[4:12])
@@ -382,6 +381,27 @@ def read_model(path):
     if length != len(data):
         raise Refuse("%s is cut short or has bytes after its end (its header says %d bytes and the file has %d)" % (clean(path, 200), length, len(data)))
     return data
+
+
+def read_model(path):
+    """The bytes of a glTF binary (.glb) model, or a stop."""
+    return check_model(read_plain_file(path, MAX_MODEL_BYTES, "model", "the 25 MB this tool carries"), path)
+
+
+def read_carry(path, env):
+    """What the carry door may send: a glTF binary model, or a PNG, JPEG or WebP picture of at most 4 MB (a card's look picture). Returns
+    (bytes, found) where found is None for a model and the picture's (kind, content type, extension) otherwise. The file's own first bytes decide
+    which, never its name. Inside an agent turn a picture must be a real path under /tmp (where the prompt tells it to keep pictures), because
+    the address it gets is public: it cannot publish some other picture from the disk."""
+    data = read_plain_file(path, MAX_MODEL_BYTES, "file", "the 25 MB this tool carries")
+    found = sniff_image(data)
+    if found is None:
+        return check_model(data, path), None
+    if len(data) > MAX_IMAGE_BYTES:
+        raise Refuse("%s is bigger than the 4 MB that Spawn takes for a picture" % clean(path, 200))
+    if env.get("SDLCA_TURN_ACCOUNT") and not os.path.realpath(path).startswith("/tmp/"):
+        raise Refuse("inside an agent turn a picture to carry must be a file under /tmp (a look's picture is), not %s" % clean(path, 200))
+    return data, found
 
 
 def glb_skins(data):
@@ -924,14 +944,15 @@ def carry_by_address(client, base, name, data, wait, poll):
     return put_asset(client, base + name, {"tempPath": temp}, None, wait, poll, CALL_LIMIT)
 
 
-def carry_model(client, account, world_id, data, wait, poll):
+def carry_model(client, account, world_id, data, wait, poll, picture=None):
     digest = hashlib.sha256(data).hexdigest()
-    name = "value.%s.glb" % digest
+    name = "value.%s.%s" % (digest, picture[2] if picture else "glb")
+    content_type = picture[1] if picture else "model/gltf-binary"
     base = "/api/sdk/v1/%s/assets/" % urllib.parse.quote(world_id, safe="")
     say("- carrying the file to Spawn (%d KB) ..." % round(len(data) / 1024))
     try:
         if len(data) <= DIRECT_LIMIT:
-            result = put_asset(client, base + name, data, "model/gltf-binary", wait, poll, UPLOAD_LIMIT)
+            result = put_asset(client, base + name, data, content_type, wait, poll, UPLOAD_LIMIT)
         else:
             result = carry_by_address(client, base, name, data, wait, poll)
     except ApiError as error:
@@ -945,7 +966,7 @@ def carry_model(client, account, world_id, data, wait, poll):
     say()
     say("done: Spawn %s the file. Its address, named by the file's own hash:" % ("has" if status == "exists" else "carried"))
     say("  " + address)
-    if not os.environ.get("SDLCA_ASSET_MODE"):  # sdlca-asset (the command an agent may run) has no use for the body hint
+    if not picture and not os.environ.get("SDLCA_ASSET_MODE"):  # sdlca-asset (the command an agent may run) has no use for the body hint
         say("to put it on an agent:   sdlca-body <account> --wear %s --apply" % address)
 
 
@@ -1068,14 +1089,14 @@ def run(argv, env):
     poll = poll_seconds(env) if (opts.picture is not None or opts.job is not None or opts.carry is not None) else MIN_POLL
     account = clean(env.get("ACCOUNT") or "<account>", 80)
     marker = Marker(env.get("ACC"))
-    image = model = None
+    image = model = picture = None
     if opts.picture is not None:  # checked here, before anything is sent: a file that is not a picture never leaves this machine
         image = read_image(opts.picture)
         if opts.apply and not marker.path:
             raise Refuse("the account's folder is not known (ACC is not set), so the sculpt cannot be recorded; run this as: sdlca-body <account> ...")
         marker.refuse_if_recorded(account)
-    elif opts.carry is not None:  # the same for a model: only a real glTF binary can leave this machine
-        model = read_model(opts.carry)
+    elif opts.carry is not None:  # the same for a file to carry: only a real glTF binary or a real picture can leave this machine
+        model, picture = read_carry(opts.carry, env)
     token_file = env.get("SPAWN_TOKEN_FILE")
     if not token_file:
         raise Refuse("SPAWN_TOKEN_FILE is not set; run this as: sdlca-body <account> ...")
@@ -1123,17 +1144,21 @@ def run(argv, env):
     elif opts.carry is not None:
         world = find_world(me, opts.world)
         digest = hashlib.sha256(model).hexdigest()
-        skins = glb_skins(model)
-        say("  model:      %s" % clean(opts.carry, 200))
-        say("              glTF binary, %d KB (%d bytes), sha256 %s..." % (round(len(model) / 1024), len(model), digest[:16]))
-        say("              %s" % (("it has a skeleton (%d skin%s)" % (skins, "" if skins == 1 else "s")) if skins else
-                                  ("it names no skeleton, and Spawn refuses a body without one (body_no_rig)" if skins == 0 else "whether it has a skeleton could not be read")))
+        if picture:
+            say("  picture:    %s" % clean(opts.carry, 200))
+            say("              %s, %d KB (%d bytes), sha256 %s..." % (picture[0], round(len(model) / 1024), len(model), digest[:16]))
+        else:
+            skins = glb_skins(model)
+            say("  model:      %s" % clean(opts.carry, 200))
+            say("              glTF binary, %d KB (%d bytes), sha256 %s..." % (round(len(model) / 1024), len(model), digest[:16]))
+            say("              %s" % (("it has a skeleton (%d skin%s)" % (skins, "" if skins == 1 else "s")) if skins else
+                                      ("it names no skeleton, and Spawn refuses a body without one (body_no_rig)" if skins == 0 else "whether it has a skeleton could not be read")))
         say("  world:      %s (the agent is %s there)" % (clean(world.get("address"), 100), clean(world.get("standing"), 20)))
         say("  it will:    carry the file to Spawn through that world, %s." % ("in one call" if len(model) <= DIRECT_LIMIT else
                                                                           "by address (three calls; the middle one goes to Spawn's storage, without the token)"))
         say("              The file is stored with that world's assets and served from a public address named by its hash (anyone who knows the")
         say("              address can fetch it), and Spawn screens it. It prints the address.%s Use only a file you may upload." %
-            ("" if env.get("SDLCA_ASSET_MODE") else " Wear it with --wear."))
+            ("" if picture or env.get("SDLCA_ASSET_MODE") else " Wear it with --wear."))
     elif opts.job is not None:
         say("  it will:    wait for the sculpt %s (up to %d seconds), then wear it. Nothing is made again." % (opts.job, opts.wait))
         try:
@@ -1162,7 +1187,7 @@ def run(argv, env):
     if image is not None:
         make_body(client, account, image[0], image[1], opts.wait, poll, marker)
     elif opts.carry is not None:
-        carry_model(client, account, find_world(me, opts.world)["worldId"], model, opts.wait, poll)
+        carry_model(client, account, find_world(me, opts.world)["worldId"], model, opts.wait, poll, picture)
     elif opts.job is not None:
         finish_job(client, account, opts.job, opts.wait, poll, marker)
     elif opts.wear is not None:

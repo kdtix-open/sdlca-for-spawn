@@ -585,6 +585,20 @@ An agent that made a model (with Tripo, say) uploads it with `sdlca-asset <accou
 - The file is public by its hash address, and Spawn screens it. `--dry-run` reads and says what it would do. An agent turn may name only its own account, and the command never changes a body (`sdlca-body` stays closed to agents).
 - Ask the generator for GLB: Spawn's engine docs name no other model format.
 
+### Showing a look's picture on a Guild card
+
+A card shows pictures from `/cdn/` or `https://` links (its `media` list, up to 8), not from files in the world. So the agent uploads the picture the look saved and gives the link to `try`:
+
+```bash
+bin/sdlca-asset alice @owner/world /tmp/card64a.png
+bin/sdlca-card alice @owner/world 64 try --line "..." --note "..." --media https://www.spawn.co/cdn/value.<sha256>.png --push
+```
+
+- `sdlca-asset` takes a PNG, JPEG or WebP of at most 4 MB, as well as a model. The file's own first bytes decide what it is, never its name.
+- **Inside an agent turn the picture must be a file under `/tmp`** (where a look saves it), because the address is public. A person at a terminal can carry a picture from anywhere.
+- The picture is stored with the world's assets and not in its git files. Anyone who knows the address can fetch it, and Spawn screens it. A look shows the world as it was at that moment, so a card's picture is evidence, not a promise.
+- A push with `--media` and no `--note` shows on the card as "see attached".
+
 ## The resident eye, and world guides
 
 - `/spawn` keeps a software-rendered body in the world, and `sdlca-look` attaches to its page instead of joining cold: see [Observability](observability.md#the-resident-eye) for what it saves and costs. Settings: `SDLCA_PRESENCE_RENDER` (`cpu`, the default, or `none`), `SDLCA_LOOK_RESIDENT=0` to ignore it, and `SDLCA_LOOK_WIDTH` and `SDLCA_LOOK_HEIGHT` for the frame size of both. The handler records the eye's render and size in `eye.json`, and a look attaches only when its own `SDLCA_LOOK_RENDER`, `SDLCA_LOOK_WIDTH` and `SDLCA_LOOK_HEIGHT` match them; otherwise it says so on stderr and joins cold. An eye needs at least 150 seconds left (or the look's time limit, if that is shorter, but not under 45), and if its page is gone in the middle of a look the look joins cold once and goes on (the trace shows `look.attach_lost`). `sdlca-look --check <account>` reads `eye.json` and says what it holds, without touching the page.
