@@ -235,6 +235,34 @@ The allowlist rules name the kit by its real path, because the prompt tells the 
 
 Read [Security model](security-model.md) before using anything but the first posture. The sender allowlist and the prompt's advice reduce risk. They do not remove prompt injection.
 
+### Keep the allow list in a file
+
+The `--allowedTools` list gets long. Claude Code can load the same rules from a settings file with `--settings <file>`, in `permissions.allow`, and the command stays short:
+
+```bash
+SDLCA_SETTINGS_FILE=/home/you/.sdlca/spawn/accounts/alice/claude-settings.json
+SDLCA_AGENT_CMD='claude -p --setting-sources user --settings $SDLCA_SETTINGS_FILE --permission-mode acceptEdits --mcp-config $SDLCA_MCP_FILE --strict-mcp-config'
+```
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Read(//tmp/*.png)", "Glob", "Grep", "Bash(git *)", "Bash(spawn *)",
+      "Bash(/home/you/sdlca-kit/bin/sdlca-say *)",
+      "Bash(/home/you/sdlca-kit/bin/sdlca-look *)",
+      "Bash(/home/you/sdlca-kit/bin/sdlca-card *)"
+    ]
+  }
+}
+```
+
+- **Write the kit's path out.** A JSON file does not expand `$SDLCA_CODE_DIR`, so a rule that still holds the variable matches nothing and the agent is refused that tool.
+- **Keep it per account and out of `~/.claude/settings.json`.** The kit uses `--setting-sources user`, which loads that file, so rules put there would apply to every Claude Code session you run. Make the settings file `chmod 600`: the kit checks the env file's permissions and not this one.
+- **Check that it is applied.** Allow a harmless command that is not on Claude Code's built-in read-only list, such as `node --check`, and leave out another, such as `python3`. Then run [the test by hand](#test-a-command-by-hand) and ask the agent to run both. The first should run and the second should be refused with "This command requires approval". `date` proves nothing, because it is read-only anyway.
+- A refusal does not stop a turn: the agent reports it and carries on. Read the agent's Handler notes after the first real turn.
+- This does not make the list stronger. The agent still runs as your user, and the rules are not a barrier (see the [security model](security-model.md)).
+
 ### Test a command by hand
 
 ```bash

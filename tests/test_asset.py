@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""sdlca-asset: the command an agent may run to upload a finished model. Against the same stand-in Spawn as sdlca-body."""
+"""sdlca-asset: the command an agent may run to upload a finished model or a look's picture. Against the same stand-in Spawn as sdlca-body."""
 import os
 import unittest
 
@@ -75,6 +75,74 @@ class AssetTests(tb.CarryTests):
         result = self.asset("alice", "@alice/game-1", not_a_model)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.sequence(), [])
+
+    # A look's picture can be carried too, so a card can show it (the board takes a /cdn/ link): PNG, JPEG or WebP, at most 4 MB.
+    def make_picture(self, trailing=b"", name="look.png", folder=None):
+        import hashlib
+        data = tb.png_bytes(trailing=trailing)
+        path = os.path.join(folder or self.folder, name)
+        with open(path, "wb") as handle:
+            handle.write(data)
+        sha = hashlib.sha256(data).hexdigest()
+        self.name = "value.%s.png" % sha
+        self.address = "https://www.spawn.co/cdn/" + self.name
+        self.sha, self.glb = sha, data
+        return path
+
+    def test_a_picture_is_carried_with_its_own_name_and_prints_the_link(self):
+        path = self.make_picture()
+        self.answer("PUT", self.assets + self.name, (201, self.carried()))
+        result = self.asset("alice", "@alice/game-1", path)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(self.address, result.stdout)
+        self.assertNotIn("--wear", result.stdout)
+        self.assertEqual(self.sequence(), [("GET", "/api/agent/v1/me"), ("PUT", self.assets + self.name)])
+        self.assertNoToken(result)
+
+    def test_a_picture_dry_run_says_it_is_a_picture_and_sends_nothing(self):
+        result = self.asset("alice", "@alice/game-1", self.make_picture(), "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("picture:", result.stdout)
+        self.assertIn("PNG", result.stdout)
+        self.assertEqual(self.sequence(), [("GET", "/api/agent/v1/me")])
+
+    def test_a_file_that_only_looks_like_a_picture_by_name_is_refused(self):
+        path = os.path.join(self.folder, "notes.png")
+        with open(path, "wb") as handle:
+            handle.write(b"just text, not a picture\n")
+        result = self.asset("alice", "@alice/game-1", path)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.sequence(), [])
+
+    def test_a_picture_over_four_megabytes_is_refused(self):
+        result = self.asset("alice", "@alice/game-1", self.make_picture(trailing=b"\0" * (4 * 1024 * 1024 + 10)))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("4 MB", result.stderr)
+        self.assertEqual(self.sequence(), [])
+
+    def test_inside_a_turn_a_picture_must_be_under_tmp(self):
+        turn = {"SDLCA_TURN_ACCOUNT": "alice"}
+        if not os.path.isdir("/var/tmp"):
+            self.skipTest("no /var/tmp to put a picture outside /tmp")
+        import tempfile
+        with tempfile.TemporaryDirectory(dir="/var/tmp") as elsewhere:
+            outside = self.make_picture(folder=elsewhere)
+            result = self.asset("alice", "@alice/game-1", outside, "--dry-run", env=turn)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("under /tmp", result.stderr)
+            self.assertEqual(self.sequence(), [])
+        if os.path.realpath(self.folder).startswith("/tmp/"):
+            inside = self.make_picture()
+            ok = self.asset("alice", "@alice/game-1", inside, "--dry-run", env=turn)
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+
+    def test_a_person_outside_a_turn_may_carry_a_picture_from_anywhere(self):
+        import tempfile
+        if not os.path.isdir("/var/tmp"):
+            self.skipTest("no /var/tmp")
+        with tempfile.TemporaryDirectory(dir="/var/tmp") as elsewhere:
+            result = self.asset("alice", "@alice/game-1", self.make_picture(folder=elsewhere), "--dry-run")
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_a_world_that_is_not_the_agents_is_refused(self):
         result = self.asset("alice", "@alice/elsewhere", self.path)

@@ -26,6 +26,8 @@ Dates are 2026-11-19 to 2026-11-29. "Seen" means the maintainer or the world's b
 | Asking to join a world you do not own (`crew/ask`), run by the agent from a card through `sdlca-api` | Worked on 2026-11-30: Spawn answered `status:requested` and the creator then had to approve. The first try used the world id and failed to be the right number; the app id (the number on the world line after `app`) is the one the door takes. |
 | Body skits from card pushes (A Few Screws Loose) | Seen by the maintainer. |
 | `sdlca-trace` timing of a turn | A card-fix ask took 858.8 s with four cold looks, and 244.8 s with the resident eye (71% less). See [Observability](observability.md). |
+| Block, unblock, then look from a pin and report (card #64 in the test bed) | Worked on 2026-11-30 (local time): the agent posted `doing`, pushed `blocked` for lack of a notes file and a pin, was pinged again after the owner set the pin and used the board's unblock button, looked from the pin's spot, pushed `try` and listed what it saw, could not tell and did not look at. |
+| The agent's allow list kept in a file (`--settings`) | Worked: with `--setting-sources user --settings <file>`, a command in the file's `permissions.allow` ran and one that was not in it was refused with "This command requires approval". See [Keep the allow list in a file](configuration.md#keep-the-allow-list-in-a-file). |
 | Optional extensions (Tripo, Customuse, Playwright MCP, Context7) | Validated and enabled for the account. A real model generation, a Customuse call and a Playwright page through the agent were not run when this page was written. |
 | `sdlca-asset` (upload a finished model) | Tested against a stand-in Spawn. A first real upload was planned and has not been recorded here. |
 

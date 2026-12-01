@@ -13,6 +13,7 @@ the world's guide (SDLCA_WORLD_GUIDES), not from the kit. This outline is only t
 ## Moving the card (Guildwork cards): use sdlca-card, never hand-written JSON
 - First, before building: `sdlca-card <account> <@owner/world> <n> doing --step "..." --step "..." --eta "~10 min" --push`.
 - Each finished step: `... step-done "<step>" --push`. Done and looked at: `... try --line "..." --note "..." --spot-file guild-cards/<n>.spot.json --push`.
+- Show the look: `sdlca-asset <account> <@owner/world> /tmp/<name>.png` prints a `/cdn/` link (a picture under /tmp, at most 4 MB); add `--media <link>` to the `try`. The board shows links, never files in the world.
 - Stuck: `... blocked --by "..." --reason "..." --unblock "..." --push`; push `doing` again when free.
 - The tool refuses `try` or `blocked` unless the card file already says `doing`, and refuses text over the board's limits.
 
