@@ -13,7 +13,8 @@ const cache = join(homedir(), '.cache', 'ms-playwright')
 const found = process.env.PLAYWRIGHT_CHROMIUM || (existsSync(cache) ? readdirSync(cache).filter((d) => d.startsWith('chromium-')).map((d) => join(cache, d, 'chrome-linux', 'chrome')).find(existsSync) : undefined)
 const browser = await chromium.launch({ executablePath: found, args: ['--no-sandbox'] })
 let failed = 0
-const check = (name, ok) => { console.log((ok ? '  ok   ' : '  FAIL ') + name); if (!ok) failed++ }
+let last = null
+const check = (name, ok) => { console.log((ok ? '  ok   ' : '  FAIL ') + name); if (!ok) { failed++; if (last) console.log('       report:', JSON.stringify(last.map((x) => [x.n, x.verb, x.ok, x.detail]))) } }
 const never = ['good', 'needs work', 'swap prover', 'add prover', 'assign', 'reopen', 'send']
 const plan = (mode, steps, allow = []) => ({ policy: { mode, never: never.filter((w) => !allow.includes(w)) }, steps: steps.map((s, i) => ({ n: i + 1, ...s })) })
 async function run(mode, steps, allow) {
@@ -21,6 +22,7 @@ async function run(mode, steps, allow) {
   await page.goto('file://' + join(here, 'plate.html'))
   const folder = mkdtempSync(join(tmpdir(), 'steps-'))
   const report = await runSteps(page, plan(mode, steps, allow), folder)
+  last = report
   const sealed = await page.evaluate(() => window.sealed || null)
   const lastKey = await page.evaluate(() => window.lastKey || null)
   await page.close()
@@ -34,6 +36,8 @@ let r = await run('guarded', [
 console.log('Shift+/ arrived as', r.lastKey)
 check('a plate opens with its key, shows its parts, a safe click works, the key closes it', r.report.every((x) => x.ok))
 check('a picture was written', existsSync(join(r.folder, 'step-6.png')))
+r = await run('guarded', [{ verb: 'click-text', arg: 'tw-open' }, { verb: 'expect-text', arg: 'walk again' }, { verb: 'click-text', arg: 'tw-close' }, { verb: 'expect-gone', arg: 'walk again' }])
+check('a control in the top page opens the plate, and a control inside its frame closes it', r.report.every((x) => x.ok))
 r = await run('guarded', [{ verb: 'press', arg: 'Shift+/' }, { verb: 'click-text', arg: '✓ Good' }])
 check('guarded: a click on Good is refused and nothing was clicked', !r.report[1].ok && /latch/.test(r.report[1].detail) && r.sealed === null)
 r = await run('guarded', [{ verb: 'press', arg: 'Shift+/' }, { verb: 'click-text', arg: 'seal' }])
