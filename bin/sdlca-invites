@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# List and accept the build invites addressed to an account (a creator invites it to build in a world). Accepting makes the account
+# an editor in that world, so it is a decision a person owns: see the rule below for what the agent may do alone.
+# usage: sdlca-invites <account> list
+#        sdlca-invites <account> accept <inviteId>
+#   list    GET /api/invites: for each pending invite its id, the world's name and app id, who invited, when it expires, and
+#           whether that inviter is allowed to invite this account without a person (the account's owner, or a name listed for the
+#           owner in allowlist.json "spawn").
+#   accept  POST /api/invites/<inviteId>/accept. The id must be in the account's own pending list (checked first), and a UUID.
+#           Run by a person at a terminal it accepts any pending invite you name. Inside an agent turn it accepts only an invite
+#           whose inviter is the account's owner or is listed for the owner in allowlist.json "spawn", and it refuses the rest, so
+#           text in a world can never talk the agent into a world for a stranger. The owner's agent command must allow this tool.
+# After accepting, run: sdlca-as <account> sdlca-worlds --apply --only <@owner/world>
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
+usage() { die "usage: sdlca-invites <account> list | sdlca-invites <account> accept <inviteId>"; }
+[ "$#" -ge 2 ] || usage
+ACCOUNT_ARG="$1"
+VERB="$2"
+case "$VERB" in
+  list) [ "$#" -eq 2 ] || usage ;;
+  accept)
+    [ "$#" -eq 3 ] || usage
+    [[ "$3" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] ||
+      die "'$3' is not an invite id (a UUID; run: sdlca-invites $ACCOUNT_ARG list)"
+    ;;
+  *) usage ;;
+esac
+turn_account_only "$ACCOUNT_ARG"
+load_account "$ACCOUNT_ARG"
+turn_token_only
+ORIGIN="$(check_origin "${SPAWN_ORIGIN:-https://www.spawn.co}")"
+LIST="$(spawn_curl "$ORIGIN/api/invites")" || die "could not read the invites"
+# One line per invite: id, app id, world name, inviter, expires, allowed (yes or no). Text from Spawn is cleaned to plain characters.
+ROWS="$(printf '%s' "$LIST" | OWNER="$OWNER" SDLCA_SPAWN_HOME="$SDLCA_SPAWN_HOME" python3 -I -B -c '
+import json, os, re, sys
+UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+def clean(v, n=64):
+    return re.sub(r"[^A-Za-z0-9_@. :+-]", "?", str("" if v is None else v))[:n]
+try:
+    invites = json.load(sys.stdin).get("invites", [])
+except Exception:
+    sys.exit("unexpected answer from Spawn")
+owner = os.environ["OWNER"].lower()
+allowed = {owner}
+try:
+    with open(os.path.join(os.environ["SDLCA_SPAWN_HOME"], "allowlist.json")) as f:
+        for n in (json.load(f).get("spawn", {}) or {}).get(os.environ["OWNER"], []) or []:
+            allowed.add(str(n).lstrip("@").lower())
+except Exception:
+    pass
+for i in invites if isinstance(invites, list) else []:
+    if not isinstance(i, dict) or not UUID.match(str(i.get("id", ""))):
+        continue
+    inviter = clean(i.get("inviter")).lstrip("@")
+    print("\t".join([str(i["id"]).lower(), clean(i.get("appId"), 40), clean(i.get("appName")), inviter or "-", clean(i.get("expiresAt")) or "-",
+                     "yes" if inviter.lower() in allowed else "no"]))
+')" || die "could not read the invites"
+if [ "$VERB" = list ]; then
+  if [ -z "$ROWS" ]; then echo "no pending build invites for $ACCOUNT"; exit 0; fi
+  printf 'id\tapp id\tworld\tinvited by\texpires\tinviter allowed without a person\n%s\n' "$ROWS"
+  exit 0
+fi
+WANT="$(printf '%s' "$3" | tr '[:upper:]' '[:lower:]')"
+ROW="$(printf '%s\n' "$ROWS" | awk -F'\t' -v w="$WANT" '$1 == w {print; exit}')"
+[ -n "$ROW" ] || die "that invite is not in $ACCOUNT's pending list (run: sdlca-invites $ACCOUNT list)"
+if [ -n "${SDLCA_TURN_ACCOUNT:-}" ]; then
+  [ "$(printf '%s' "$ROW" | awk -F'\t' '{print $6}')" = yes ] ||
+    die "inside an agent turn only an invite from the account's owner or a name listed for the owner in allowlist.json is accepted; a person must accept this one"
+fi
+RESULT="$(spawn_curl -X POST "$ORIGIN/api/invites/$WANT/accept")" || die "accept failed (the invite may have expired or been answered)"
+STANDING="$(printf '%s' "$RESULT" | python3 -I -B -c '
+import json, re, sys
+try:
+    s = str(json.load(sys.stdin).get("standing", ""))
+except Exception:
+    s = ""
+print(re.sub(r"[^A-Za-z0-9_ .-]", "", s)[:20])
+')"
+printf 'accepted invite %s: standing=%s\n' "$WANT" "${STANDING:-unknown}"
+echo "next, run: sdlca-as $ACCOUNT sdlca-worlds --apply --only <@owner/world>"

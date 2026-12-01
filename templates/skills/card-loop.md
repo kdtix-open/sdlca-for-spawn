@@ -18,3 +18,8 @@ the world's guide (SDLCA_WORLD_GUIDES), not from the kit. This outline is only t
 
 ## The queue bell
 The job board's bell (the owner presses it) sends one chat line, from the owner's builder body, such as `@@you 2 cards waiting: #53 new, #54 -> start /guildwork-work 53. list: guild-cards/queue-<you>.md`, and writes that file: the cards in the order to work them (a new note or a sent-back card first, then On the Anvil, then Posted, then Blocked; Awaiting Proof and Chronicled cards are not listed). Read the file, then take the cards top-down, ONE at a time: read `guild-cards/<n>.notes.md`, push `doing` with steps, build, look, tick the steps, push `try` with a note. Do not batch the pushes. A push with a `note` clears the card's "new note" mark.
+
+## A card that asks to join a world (crew ask)
+- The call takes the world's APP id, never its world id. They are two different UUIDs that look alike. Use only the card's `ask.appId` (or the app id the card's note gives). If the card has none, push `blocked` with the reason "need app id" and the unblock "ask that world's Savi for its app id (the number after `app` on its world line)". Do not guess, and do not use a world id.
+- Make the call once: `<kit>/bin/sdlca-crew <account> ask <appId>` when that tool is allowed, else `<kit>/bin/sdlca-api POST /api/games/<appId>/crew/ask`. Spawn answers `status: requested`. Put only that status in the card note.
+- On an error, push `blocked` with what came back and do not retry. Never approve, accept or invite anything: the world's creator approves.

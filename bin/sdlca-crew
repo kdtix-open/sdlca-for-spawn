@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Ask to join a world's crew as this account, so a creator can approve it. It only sends the request: the creator (a person)
+# approves it on Spawn, and the kit never approves, accepts or invites for anyone.
+# usage: sdlca-crew <account> ask <appId> [--dry-run]
+#   <appId>     the world's app id, a UUID. Spawn's own listing gives it for a world the account already reaches
+#               (the "appId" in `sdlca-api GET /api/agent/v1/me`); for a world it does not reach, the creator, or Savi when
+#               the creator has asked her, can read it out. The world's address (@owner/world) is not accepted, because the
+#               door takes the id and the kit will not guess one.
+#   --dry-run   print the call it would make and send nothing.
+# It POSTs to {origin}/api/games/<appId>/crew/ask, the "ask" door in the list that GET /api/agent/v1/me gives. Spawn answers
+# "status":"requested". After the creator approves, run: sdlca-as <account> sdlca-worlds --apply --only <@owner/world>
+# Inside an agent turn only the turn's own account works, and the owner's agent command must allow this tool by name.
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
+usage() { die "usage: sdlca-crew <account> ask <appId> [--dry-run]"; }
+[ "$#" -ge 3 ] || usage
+[ "$2" = "ask" ] || usage
+ACCOUNT_ARG="$1"
+APP_ID="$3"
+DRY=0
+case "${4:-}" in "") ;; --dry-run) DRY=1 ;; *) usage ;; esac
+[ "$#" -le 4 ] || usage
+[[ "$APP_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] ||
+  die "'$APP_ID' is not an app id (a UUID such as 123e4567-e89b-12d3-a456-426614174000)"
+turn_account_only "$ACCOUNT_ARG"
+load_account "$ACCOUNT_ARG"
+turn_token_only
+ORIGIN="$(check_origin "${SPAWN_ORIGIN:-https://www.spawn.co}")"
+APP_ID="$(printf '%s' "$APP_ID" | tr '[:upper:]' '[:lower:]')"
+URL="$ORIGIN/api/games/$APP_ID/crew/ask"
+if [ "$DRY" = 1 ]; then
+  printf 'would POST %s as account %s (nothing sent)\n' "$URL" "$ACCOUNT"
+  exit 0
+fi
+RESULT="$(spawn_curl -X POST "$URL")" || die "the request failed (the app id may be wrong, or Spawn refused it)"
+STATUS="$(printf '%s' "$RESULT" | python3 -I -B -c '
+import json, re, sys
+try:
+    s = str(json.load(sys.stdin).get("status", ""))
+except Exception:
+    s = ""
+print(re.sub(r"[^A-Za-z0-9_ .-]", "", s)[:40])
+')"
+printf 'crew ask for %s: status=%s\n' "$APP_ID" "${STATUS:-unknown}"
+echo "a creator must approve it on Spawn, then run: sdlca-as $ACCOUNT sdlca-worlds --apply --only <@owner/world>"

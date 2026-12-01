@@ -120,6 +120,76 @@ turn env SPAWN_TOKEN_FILE="$SDLCA_SPAWN_HOME/accounts/bob/token" python3 -I -B "
 turn env SPAWN_TOKEN_FILE="$SDLCA_SPAWN_HOME/accounts/bob/token" SPAWN_USERNAME=bob_helper ACCOUNT=bob python3 -I -B "$ROOT/bin/sdlca-worlds" > /dev/null 2> "$TMP/err"; check "sdlca-worlds refuses another account's token" grep -q "turn's own account" "$TMP/err"
 teardown
 
+echo "sdlca-crew only asks, for a real app id, as the turn's own account"
+setup
+APP="123e4567-e89b-12d3-a456-426614174000"
+crew() { "$ROOT/bin/sdlca-crew" "$@"; }
+crew alice ask "$APP" > "$TMP/crew.out" 2> "$TMP/crew.err"; check "an ask for an app id works" test $? -eq 0
+check "  it POSTed to that game's crew/ask door" grep -q "api/games/$APP/crew/ask" "$SHIM_LOG"
+check "  with the POST method" grep -q '^METHOD: POST' "$SHIM_LOG"
+check "  and said what comes next" grep -q 'creator must approve' "$TMP/crew.out"
+check "  and never printed the token" bash -c "! grep -q 'sak_' '$TMP/crew.out' '$TMP/crew.err'"
+: > "$SHIM_LOG"
+crew alice ask "$APP" --dry-run > "$TMP/crew.out" 2>&1; check "--dry-run works" test $? -eq 0
+check "  and sent nothing" bash -c "! grep -q '^ARGV' '$SHIM_LOG'"
+for bad in "@lanthief/game-1" "123" "$APP/../x" "123e4567-e89b-12d3-a456-42661417400" "123e4567-e89b-12d3-a456-4266141740000" "../me"; do
+  : > "$SHIM_LOG"
+  crew alice ask "$bad" > /dev/null 2>&1; check "refused as an app id: $bad" test $? -ne 0
+  check "  nothing was sent" bash -c "! grep -q '^ARGV' '$SHIM_LOG'"
+done
+crew alice join "$APP" > /dev/null 2>&1; check "only the word ask is accepted" test $? -ne 0
+crew alice ask "$APP" --force > /dev/null 2>&1; check "an unknown option is refused" test $? -ne 0
+SHIM_CURL_STATUS=404 crew alice ask "$APP" > /dev/null 2>&1; check "a refusal from Spawn is a failure" test $? -ne 0
+mkdir -p "$SDLCA_SPAWN_HOME/accounts/bob"
+printf 'OWNER=bob\nSPAWN_USERNAME=bob_helper\nSPAWN_TOKEN_FILE=%s/accounts/bob/token\n' "$SDLCA_SPAWN_HOME" > "$SDLCA_SPAWN_HOME/accounts/bob/env"
+printf 'sak_other_token_value\n' > "$SDLCA_SPAWN_HOME/accounts/bob/token"
+chmod 600 "$SDLCA_SPAWN_HOME/accounts/bob/env" "$SDLCA_SPAWN_HOME/accounts/bob/token"
+SDLCA_TURN_ACCOUNT=alice SDLCA_TURN_TOKEN_FILE="$ACC/token" crew bob ask "$APP" > /dev/null 2>&1; check "inside a turn another account is refused" test $? -ne 0
+SDLCA_TURN_ACCOUNT=alice SDLCA_TURN_TOKEN_FILE="$ACC/token" crew alice ask "$APP" > /dev/null 2>&1; check "inside a turn the turn's own account works" test $? -eq 0
+teardown
+
+echo "sdlca-invites lists build invites and accepts only the invite it was told to, and an agent only from its owner"
+setup
+INV1="aaaaaaaa-1111-4222-8333-444444444444"
+INV2="bbbbbbbb-1111-4222-8333-444444444444"
+INV3="cccccccc-1111-4222-8333-444444444444"
+export SHIM_INVITES='{"invites":[{"id":"'$INV1'","appId":"11111111-1111-4111-8111-111111111111","appName":"Sample World","inviter":"stranger","expiresAt":"2030-01-01"},{"id":"'$INV2'","appId":"22222222-2222-4222-8222-222222222222","appName":"Den","inviter":"alice","expiresAt":null},{"id":"'$INV3'","appId":"33333333-3333-4333-8333-333333333333","appName":"Pal","inviter":"carol","expiresAt":null}]}'
+printf '{"slack":{"workspace":"","members":[]},"spawn":{"alice":["carol"]}}\n' > "$SDLCA_SPAWN_HOME/allowlist.json"
+inv() { "$ROOT/bin/sdlca-invites" "$@"; }
+tinv() { SDLCA_TURN_ACCOUNT=alice SDLCA_TURN_TOKEN_FILE="$ACC/token" "$ROOT/bin/sdlca-invites" "$@"; }
+inv alice list > "$TMP/inv.out" 2> "$TMP/inv.err"; check "list works" test $? -eq 0
+check "  it shows the invite id and the world" grep -q "$INV1.*Sample World" "$TMP/inv.out"
+check "  a stranger is marked not allowed" bash -c "grep '$INV1' '$TMP/inv.out' | grep -q 'stranger.*no\$'"
+check "  the owner is marked allowed" bash -c "grep '$INV2' '$TMP/inv.out' | grep -q 'alice.*yes\$'"
+check "  a name in the allowlist is marked allowed" bash -c "grep '$INV3' '$TMP/inv.out' | grep -q 'carol.*yes\$'"
+check "  no token in the output" bash -c "! grep -q 'sak_' '$TMP/inv.out' '$TMP/inv.err'"
+: > "$SHIM_LOG"
+inv alice accept "$INV1" > "$TMP/inv.out" 2>&1; check "a person can accept an invite from anyone it is shown" test $? -eq 0
+check "  it POSTed to that invite" grep -q "api/invites/$INV1/accept" "$SHIM_LOG"
+check "  and said the standing" grep -q 'standing=editor' "$TMP/inv.out"
+: > "$SHIM_LOG"
+tinv alice accept "$INV1" > "$TMP/inv.out" 2>&1; check "inside a turn a stranger's invite is refused" test $? -ne 0
+check "  nothing was accepted" bash -c "! grep -q '^METHOD: POST' '$SHIM_LOG'"
+check "  and it says a person must" grep -q 'a person must accept' "$TMP/inv.out"
+tinv alice accept "$INV2" > /dev/null 2>&1; check "inside a turn the owner's invite is accepted" test $? -eq 0
+tinv alice accept "$INV3" > /dev/null 2>&1; check "inside a turn an allowlisted name's invite is accepted" test $? -eq 0
+: > "$SHIM_LOG"
+inv alice accept "dddddddd-1111-4222-8333-444444444444" > /dev/null 2>&1; check "an id that is not pending is refused" test $? -ne 0
+check "  nothing was sent but the list read" bash -c "! grep -q '^METHOD: POST' '$SHIM_LOG'"
+for bad in "$INV1/../x" "123" "@x" "../me"; do
+  inv alice accept "$bad" > /dev/null 2>&1; check "refused as an invite id: $bad" test $? -ne 0
+done
+inv alice accept > /dev/null 2>&1; check "accept needs an id" test $? -ne 0
+inv alice list extra > /dev/null 2>&1; check "list takes nothing else" test $? -ne 0
+inv alice join "$INV1" > /dev/null 2>&1; check "only list and accept exist" test $? -ne 0
+mkdir -p "$SDLCA_SPAWN_HOME/accounts/bob"
+printf 'OWNER=bob\nSPAWN_USERNAME=bob_helper\nSPAWN_TOKEN_FILE=%s/accounts/bob/token\n' "$SDLCA_SPAWN_HOME" > "$SDLCA_SPAWN_HOME/accounts/bob/env"
+printf 'sak_other_token_value\n' > "$SDLCA_SPAWN_HOME/accounts/bob/token"
+chmod 600 "$SDLCA_SPAWN_HOME/accounts/bob/env" "$SDLCA_SPAWN_HOME/accounts/bob/token"
+tinv bob list > /dev/null 2>&1; check "inside a turn another account is refused" test $? -ne 0
+unset SHIM_INVITES
+teardown
+
 # --- sdlca-look -------------------------------------------------------------------------------------------------------------------
 # Helpers for its groups. No real client, browser or network is used: the spawn and bun shims stand in for them.
 

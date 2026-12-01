@@ -3,6 +3,7 @@
 # Test shim for curl: records the command line and any stdin config, and answers from canned JSON.
 # SHIM_LOG        file to append "ARGV: ..." / "STDIN: ..." / "BODY: ..." lines to
 # SHIM_FRIENDS    JSON returned for GET .../api/social/friends
+# SHIM_INVITES    JSON returned for GET .../api/invites
 # SHIM_CURL_STATUS=<code>  answer with this HTTP status: like the real curl, exit 22 and print no body when the status is 400 or more
 #                          and --fail was passed (so a regression that drops --fail shows up); otherwise print the body
 # SHIM_CURL_EXIT=<n>       exit with this status and print nothing, like curl that timed out (28) or could not connect (7)
@@ -38,6 +39,8 @@ for a in "$@"; do
 done
 case "$url" in
   */api/social/friends) printf '%s' "${SHIM_FRIENDS:-{\"incoming\":[]\}}" ;;
+  */api/invites/*/accept) printf '{"appId":"11111111-1111-1111-1111-111111111111","standing":"editor"}' ;;
+  */api/invites) printf '%s' "${SHIM_INVITES:-{\"invites\":[]\}}" ;;
   */api/social/relation) printf '{"ok":true,"friend":"friends"}' ;;
   */api/agent/v1/me) printf '%s' "${SHIM_ME:-$ME_DEFAULT}" ;;
   *) printf '{"ok":true}' ;;
