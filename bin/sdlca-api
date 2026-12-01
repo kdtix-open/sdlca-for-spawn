@@ -10,6 +10,7 @@ set -euo pipefail
 [ "$#" -ge 2 ] || die "usage: sdlca-api <METHOD> <path-or-url> [json-body]"
 : "${SPAWN_TOKEN_FILE:?SPAWN_TOKEN_FILE is not set; run under sdlca-as <account>}"
 [ -r "$SPAWN_TOKEN_FILE" ] || die "token file is not readable: $SPAWN_TOKEN_FILE"
+turn_token_only
 ORIGIN="$(check_origin "${SPAWN_ORIGIN:-https://www.spawn.co}")"
 METHOD="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
 TARGET="$2"
@@ -22,6 +23,16 @@ case "$TARGET" in
   "$ORIGIN"/*) URL="$TARGET" ;;
   *) die "refusing to send a token anywhere but $ORIGIN" ;;
 esac
+# Spawn has a studio-chat door that talks to its assistant, and the project's rules say no code of ours calls it (docs/compliance/
+# spawn-rules.md, "Savi"). Refuse any path that names it, after decoding %xx and removing dot segments, for every method. The
+# denylist is the only place the word may appear in bin/ and lib/ (scripts/lint.sh proposal in design/rca/sme-security.md).
+doc_path="${TARGET#"$ORIGIN"}"
+doc_path="$(printf '%s' "${doc_path%%[?#]*}" | python3 -I -B -c 'import sys, urllib.parse
+p = sys.stdin.read()
+for _ in range(3):
+    p = urllib.parse.unquote(p)
+print(p.replace("\\", "/").lower())')"
+case "$doc_path" in *studio-chat* | *studio_chat* | *studiochat*) die "refusing: that door talks to Spawn's assistant, and this kit never calls it" ;; esac
 args=(-X "$METHOD")
 if [ -n "$BODY" ]; then
   args+=(-H 'content-type: application/json' --data-binary "$BODY")

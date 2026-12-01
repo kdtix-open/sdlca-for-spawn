@@ -50,6 +50,14 @@ class DecisionTests(unittest.TestCase):
         for extra in ("bobby-the-admin", {"carol": True}, 5, None, [None, "", "bad name", ["nested"]]):
             self.assertEqual(route.decide(chat("@bob"), "alice", "alice_helper", extra), "deny:not-allowed", repr(extra))
 
+    def test_a_world_sender_is_allowed_only_through_the_world_entry(self):
+        self.assertEqual(route.decide(chat("@savi"), "alice", "alice_helper", [], ["savi"]), "allow")
+        self.assertEqual(route.decide(chat("@savi"), "alice", "alice_helper", [], None), "deny:not-allowed")
+        self.assertEqual(route.decide(chat("@savi"), "alice", "alice_helper", [], []), "deny:not-allowed")
+        self.assertEqual(route.decide(chat("@mallory"), "alice", "alice_helper", [], ["savi"]), "deny:not-allowed")
+        for bad in ("", "*", "@", "@@", None, 5):
+            self.assertEqual(route.decide(chat("@mallory"), "alice", "alice_helper", [], [bad]), "deny:not-allowed", repr(bad))
+
     def test_the_agent_itself_is_denied_to_prevent_reply_loops(self):
         self.assertEqual(route.decide(chat("@@alice_helper"), "alice", "alice_helper", ["alice_helper"]), "deny:self")
 
@@ -192,9 +200,35 @@ class MainTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             return result.stdout.rstrip("\n").split("\t"), home
 
+    def test_a_world_sender_works_only_in_that_world(self):
+        allow = {"spawn_worlds": {"@alice/game-1": ["savi"]}}
+        fields, _ = self.run_main(chat("@savi", relatedGameId="app-111"), allow=allow)
+        self.assertEqual(fields[3], "allow")
+        self.assertEqual(fields[5], "@alice/game-1")
+        for event in (chat("@savi"), chat("@savi", relatedGameId="app-222"), chat("@savi", relatedGameId="nope")):  # no world, another owner's world, an unknown world
+            fields, _ = self.run_main(event, allow=allow)
+            self.assertEqual(fields[3], "deny:not-allowed", repr(event))
+        fields, _ = self.run_main(chat("@savi", relatedGameId="app-111"), allow={"spawn_worlds": {"@alice/other": ["savi"]}})
+        self.assertEqual(fields[3], "deny:not-allowed")
+        for broken in ({"spawn_worlds": []}, {"spawn_worlds": {"@alice/game-1": "savi"}}, {"spawn_worlds": {"@alice/game-1": [None]}}):
+            fields, _ = self.run_main(chat("@savi", relatedGameId="app-111"), allow=broken)
+            self.assertEqual(fields[3], "deny:not-allowed", repr(broken))
+
     def test_owner_event_in_a_known_world(self):
         fields, _ = self.run_main(chat("@alice", relatedGameId="app-111"))
         self.assertEqual(fields, ["chat_mention", "c1", "-", "allow", "@alice", "@alice/game-1", "/clones/alice/game-1", "alice__game-1", "-"])  # no git address recorded: a dash
+
+    def test_a_damaged_registry_is_an_error_not_an_unrouted_turn(self):
+        with tempfile.TemporaryDirectory() as home:
+            env = {"OWNER": "alice", "SPAWN_USERNAME": "alice_helper", "SDLCA_SPAWN_HOME": home}
+            script = os.path.join(helpers.ROOT, "lib", "route.py")
+            for text in ("{not json", "[]", "5", "null"):
+                with open(os.path.join(home, "worlds.json"), "w") as handle:
+                    handle.write(text)
+                fields = helpers.run(["python3", "-I", "-B", script], env=env, stdin=json.dumps(chat("@alice"))).stdout.rstrip("\n").split("\t")
+                self.assertEqual(fields[3], "error:registry-damaged", text)
+            fields = helpers.run(["python3", "-I", "-B", script], env=env, stdin=json.dumps(chat("@mallory"))).stdout.rstrip("\n").split("\t")
+            self.assertEqual(fields[3], "deny:not-allowed")  # a refused sender is still just refused
 
     def test_an_unrouted_event_gets_a_scratch_directory_never_the_runtime_home(self):
         fields, home = self.run_main(chat("@alice"))
@@ -222,9 +256,10 @@ class MainTests(unittest.TestCase):
     def test_files_that_are_json_but_not_objects_fall_back_safely(self):
         for text in ("[]", "5", '"x"', "null", '{"spawn": []}', '{"spawn": {"alice": "carol"}}'):
             with tempfile.TemporaryDirectory() as home:
-                for name in ("allowlist.json", "worlds.json"):
-                    with open(os.path.join(home, name), "w") as handle:
-                        handle.write(text)
+                # allowlist.json falls back to owner-only; a worlds.json that is not an object is a different case (it is damaged, see
+                # test_a_damaged_registry_is_an_error_not_an_unrouted_turn)
+                with open(os.path.join(home, "allowlist.json"), "w") as handle:
+                    handle.write(text)
                 env = {"OWNER": "alice", "SPAWN_USERNAME": "h", "SDLCA_SPAWN_HOME": home}
                 for who, expected in (("@alice", "allow"), ("@carol", "deny:not-allowed")):
                     result = helpers.run(["python3", "-I", "-B", os.path.join(helpers.ROOT, "lib", "route.py")], env=env, stdin=json.dumps(chat(who)))

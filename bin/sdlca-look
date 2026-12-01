@@ -1,16 +1,23 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Join a world with a software-rendered eye, save one screenshot, and leave.
-# usage: sdlca-look <account> <@owner/world> <out.png> [wait-seconds] [--spot <card.json> | --at <x,y,z> --face <x,y,z>] [--yaw <degrees>] [--pitch <degrees>]
+# Join a world with a software-rendered eye (or attach to the resident one), save one screenshot, and leave (a resident body stays).
+# usage: sdlca-look <account> <@owner/world> <out.png> [wait-seconds] [--spot <card.json> | --at <x,y,z> --face <x,y,z>] [--stand-off <metres>] [--yaw <degrees>] [--pitch <degrees>]
+#        sdlca-look --check [account]
 # --at stands the body with its FEET at a world position (metres, as a Try Walk spot gives it; the den floor is y 24), and --face turns
 # the camera toward a world point (metres) from the eye, which is the feet plus 1.6 m. Placing uses the Spawn client's `exec`, a run that
 # saves nothing (no --persist): the body is moved in the room and nowhere else, and the position is read back with `where` before the
 # picture. A world's own script can still move the body again (its arrival hold), so the tool tries a few times, says what it reached
 # on stderr and takes the picture anyway. --yaw and --pitch override what --face works out. Without --at the body stays where it arrived.
+# --stand-off <metres> (0 to 9.9, needs --at and --face) moves the stand point back from the face point along the line between them, for a
+# spot that is too close to a wall or to the thing to show. After the picture the body's position is read again and said on stderr, with
+# a warning if it moved or stood far from the asked spot; the picture is kept.
+# A RESIDENT body: the handler's presence command (/spawn) keeps a software-rendered body in the world and records its page in the
+# account's eye.json (with its render and size). A look that finds it in this world, not about to end, and made the way this look asks
+# (SDLCA_LOOK_RENDER, WIDTH and HEIGHT must match what the eye was joined with, else the look joins cold and says so) attaches to it and
+# leaves it in the world. SDLCA_LOOK_RESIDENT=0 turns that off. If the resident page is gone mid-look, the look joins cold once.
 # --yaw and --pitch aim the camera before the picture, to the look that 'spawn client where' prints (yaw in whole degrees, pitch from -80
 # to 80, 0 level, negative down). It takes the pointer lock like a player and moves the mouse, measuring the turn with `where` and
 # correcting it (lib/shot.mjs), and it takes the picture even if it could not reach the aim. Without them the camera stays as it stands.
-#        sdlca-look --check [account]
 # The camera starts facing yaw 0 (level). Yaw 0 faces -z in this engine's camera.
 #
 # What it refuses, before it joins anything:
@@ -50,7 +57,7 @@ set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
 
-USAGE="usage: sdlca-look <account> <@owner/world> <out.png> [wait-seconds] [--spot <card.json> | --at <x,y,z> --face <x,y,z>] [--yaw <degrees>] [--pitch <degrees>]   or: sdlca-look --check [account]"
+USAGE="usage: sdlca-look <account> <@owner/world> <out.png> [wait-seconds] [--spot <card.json> | --at <x,y,z> --face <x,y,z>] [--stand-off <metres>] [--yaw <degrees>] [--pitch <degrees>]   or: sdlca-look --check [account]"
 WORLD_RE='^@{1,2}[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
 # The client's line that gives the page (its label "page :", then http://127.0.0.1:<port>, then more text), cut down to the address.
 PAGE_SED='s#^[[:space:]]*page[[:space:]]*:[[:space:]]*(http://127\.0\.0\.1:[1-9][0-9]{0,4})([/[:space:]].*)?$#\1#p'
@@ -135,6 +142,31 @@ look_check() {
   else
     check_fix "usable waits between pictures (SDLCA_LOOK_POLL is '${SDLCA_LOOK_POLL:-}', SDLCA_LOOK_SETTLE is '${SDLCA_LOOK_SETTLE:-}')" "set SDLCA_LOOK_POLL to a whole number of seconds from 1 to 300 and SDLCA_LOOK_SETTLE from 0 to 300, or remove them"
   fi
+  if { [ -n "${SDLCA_LOOK_WIDTH:-}" ] || [ -n "${SDLCA_LOOK_HEIGHT:-}" ]; } && { [ -z "${SDLCA_LOOK_WIDTH:-}" ] || [ -z "${SDLCA_LOOK_HEIGHT:-}" ] || ! look_size "$SDLCA_LOOK_WIDTH" "$SDLCA_LOOK_HEIGHT"; }; then
+    check_fix "a usable frame size (SDLCA_LOOK_WIDTH is '${SDLCA_LOOK_WIDTH:-}', SDLCA_LOOK_HEIGHT is '${SDLCA_LOOK_HEIGHT:-}')" "set both, width from 320 to 3840 and height from 180 to 2160, or remove both"
+  elif [ "${SDLCA_LOOK_RENDER:-cpu}" != cpu ] && [ "${SDLCA_LOOK_RENDER:-}" != gpu ]; then
+    check_fix "a usable render (SDLCA_LOOK_RENDER is '${SDLCA_LOOK_RENDER:-}')" "set it to cpu or gpu, or remove it"
+  else
+    check_ok "the render and frame size (${SDLCA_LOOK_RENDER:-cpu}, ${SDLCA_LOOK_WIDTH:+${SDLCA_LOOK_WIDTH}x${SDLCA_LOOK_HEIGHT}}${SDLCA_LOOK_WIDTH:-the client default size})"
+  fi
+  if [ -n "$account" ] && [ -n "${ACC:-}" ]; then
+    # shellcheck disable=SC2016  # Python, not shell
+    if eye_line="$(python3 -I -B -c 'import json, os, stat, sys, time
+try:
+    info = os.lstat(sys.argv[1])
+    if not stat.S_ISREG(info.st_mode) or info.st_size > 4096:
+        raise ValueError
+    eye = json.load(open(sys.argv[1], encoding="utf-8"))
+    left = float(eye["expires"]) - time.time()
+    size = "%sx%s" % (eye.get("width"), eye.get("height")) if eye.get("width") else "default size"
+    print("%s, %s, %s, %s" % (eye.get("world", "?"), eye.get("render", "cpu"), size, ("%d minutes left" % (left // 60)) if left > 0 else "ended"))
+except (OSError, ValueError, KeyError, TypeError):
+    sys.exit(1)' "$ACC/eye.json" 2> /dev/null)"; then
+      printf '  note     a resident eye is recorded (%s); a look attaches to it only when its world, render and size match (the page is not probed here)\n' "$eye_line"
+    else
+      printf '  note     no resident eye is recorded: a look joins the world cold (up to four minutes) until the handler has joined one (/spawn)\n'
+    fi
+  fi
   if [ "$CHECK_FAILED" -ne 0 ]; then
     echo "something is missing: do what each MISSING line says, then run this again"
   else
@@ -163,7 +195,7 @@ load_account "$1"
 WORLD="$2"
 OUT="$3"
 shift 3
-WAIT=8 YAW="-" PITCH="-" AT="-" FACE="-" SPOT="-"
+WAIT=8 YAW="-" PITCH="-" AT="-" FACE="-" SPOT="-" STANDOFF=0
 if [ "$#" -gt 0 ] && [[ "$1" =~ ^[0-9]+$ ]]; then WAIT="$1"; shift; fi
 while [ "$#" -gt 0 ]; do
   [ "$#" -ge 2 ] || die "$USAGE"
@@ -173,6 +205,7 @@ while [ "$#" -gt 0 ]; do
     --at) AT="$2" ;;
     --face) FACE="$2" ;;
     --spot) SPOT="$2" ;;
+    --stand-off) STANDOFF="$2" ;;
     *) die "$USAGE" ;;
   esac
   shift 2
@@ -180,6 +213,7 @@ done
 [[ "$YAW" == - || "$YAW" =~ ^-?[0-9]{1,3}$ ]] || die "--yaw must be a whole number of degrees (as 'spawn client where' prints the look), for example 90"
 [[ "$PITCH" == - || "$PITCH" =~ ^-?[0-9]{1,2}$ ]] || die "--pitch must be a whole number of degrees from -80 to 80 (0 is level, negative is down)"
 { [ "$PITCH" = - ] || { [ "$PITCH" -ge -80 ] && [ "$PITCH" -le 80 ]; }; } || die "--pitch must be from -80 to 80"
+[[ "$STANDOFF" =~ ^[0-9](\.[0-9])?$ ]] || die "--stand-off must be a number of metres from 0 to 9.9, for example 1.5"
 POINT_RE='^-?[0-9]{1,3}(\.[0-9]{1,3})?(,-?[0-9]{1,3}(\.[0-9]{1,3})?){2}$'
 [[ "$AT" == - || "$AT" =~ $POINT_RE ]] || die "--at must be three numbers in metres, x,y,z with no spaces, for example 0.6,24,-1.5 (each within 999)"
 [[ "$FACE" == - || "$FACE" =~ $POINT_RE ]] || die "--face must be three numbers in metres, x,y,z with no spaces, for example 0.6,25.3,-0.4 (each within 999)"
@@ -200,13 +234,24 @@ except (OSError, ValueError) as error:
 spots = data.get("spots") if isinstance(data, dict) and isinstance(data.get("spots"), list) else [data]
 def number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and abs(value) < 1000 and value == value
+def point(value):
+    return isinstance(value, dict) and all(number(value.get(k)) for k in "xyz")
+# Two shapes of spot: the older one (x, y, z are the feet and face is the point), and a Try Walk pin (stand is the feet; the point to look at
+# is face, or aimAt, or for a crosshair pin its own x, y, z).
 for spot in spots:
-    face = spot.get("face") if isinstance(spot, dict) else None
-    if isinstance(face, dict) and all(number(spot.get(k)) for k in "xyz") and all(number(face.get(k)) for k in "xyz"):
-        print("%.3f,%.3f,%.3f %.3f,%.3f,%.3f" % (spot["x"], spot["y"], spot["z"], face["x"], face["y"], face["z"]))
+    if not isinstance(spot, dict):
+        continue
+    if point(spot.get("stand")):
+        feet = spot["stand"]
+        face = spot["face"] if point(spot.get("face")) else spot["aimAt"] if point(spot.get("aimAt")) else spot if spot.get("kind") == "crosshair" and point(spot) else None
+    else:
+        feet = spot if point(spot) else None
+        face = spot["face"] if point(spot.get("face")) else None
+    if feet and face:
+        print("%.3f,%.3f,%.3f %.3f,%.3f,%.3f" % (feet["x"], feet["y"], feet["z"], face["x"], face["y"], face["z"]))
         break
 else:
-    sys.exit("no spot with a face point (x, y, z and face {x, y, z}, numbers within 999) in it")'
+    sys.exit("no spot with a place to stand and a point to look at (x, y, z and face {x, y, z}, or stand {x, y, z} with face, aimAt or a crosshair x, y, z; numbers within 999) in it")'
   SPOT_OUT="$(python3 -I -B -c "$SPOT_PY" "$SPOT" 2>&1)" || die "--spot: $SPOT_OUT"
   AT="${SPOT_OUT%% *}" FACE="${SPOT_OUT##* }"
 fi
@@ -218,9 +263,9 @@ LIMIT="$(time_limit)" || die "SDLCA_LOOK_TIMEOUT must be a whole number of secon
 RENDER="${SDLCA_LOOK_RENDER:-cpu}"
 [[ "$RENDER" == cpu || "$RENDER" == gpu ]] || die "SDLCA_LOOK_RENDER must be cpu or gpu, not '$RENDER'"
 WIDTH="${SDLCA_LOOK_WIDTH:-}" HEIGHT="${SDLCA_LOOK_HEIGHT:-}"
-{ [ -z "$WIDTH" ] || { [[ "$WIDTH" =~ ^[0-9]{3,4}$ ]] && [ "$WIDTH" -ge 320 ] && [ "$WIDTH" -le 3840 ]; }; } || die "SDLCA_LOOK_WIDTH must be a whole number of pixels from 320 to 3840"
-{ [ -z "$HEIGHT" ] || { [[ "$HEIGHT" =~ ^[0-9]{3,4}$ ]] && [ "$HEIGHT" -ge 180 ] && [ "$HEIGHT" -le 2160 ]; }; } || die "SDLCA_LOOK_HEIGHT must be a whole number of pixels from 180 to 2160"
 [ -n "$WIDTH" ] || [ -z "$HEIGHT" ] || die "set SDLCA_LOOK_WIDTH together with SDLCA_LOOK_HEIGHT"
+[ -z "$WIDTH" ] || [ -n "$HEIGHT" ] || die "set SDLCA_LOOK_HEIGHT together with SDLCA_LOOK_WIDTH"
+look_size "$WIDTH" "$HEIGHT" || die "SDLCA_LOOK_WIDTH and SDLCA_LOOK_HEIGHT must be whole numbers of pixels, width from 320 to 3840 and height from 180 to 2160"
 POLL="$(look_seconds SDLCA_LOOK_POLL 10 1 300)" || die "SDLCA_LOOK_POLL must be a whole number of seconds from 1 to 300 (the default is 10), not '${SDLCA_LOOK_POLL:-}'"
 SETTLE="$(look_seconds SDLCA_LOOK_SETTLE 20 0 300)" || die "SDLCA_LOOK_SETTLE must be a whole number of seconds from 0 to 300 (the default is 20), not '${SDLCA_LOOK_SETTLE:-}'"
 # The world must be one this account serves (lib/route.py has the rule that routes chat events too). An old address of a renamed
@@ -393,7 +438,7 @@ cleanup() {
     timeout -k 2 10 spawn client leave --name "$NAME" > /dev/null 2>&1 < /dev/null
     stop_page
   fi
-  if [ -n "${HAVE_LOCK:-}" ] && [ "$(cat "$LOCK/pid" 2> /dev/null)" = "$$" ]; then rm -rf "$LOCK"; fi
+  if [ -n "${HAVE_LOCK:-}" ] && [ "$(read -r first _ < "$LOCK/pid" 2> /dev/null && printf '%s' "$first")" = "$$" ]; then rm -rf "$LOCK"; fi
   cd / 2> /dev/null # not inside the folder that is removed next
   rm -rf "$WORK"
   [ -z "${LOOK_T0:-}" ] || trace look.end total_ms=$(($(now_ms) - LOOK_T0)) rc="$rc"
@@ -413,15 +458,17 @@ export SDLCA_TRACE_FILE="$ACC/trace.jsonl" # lib/shot.mjs adds its own steps (pl
 LOCK="$ACC/look.lock"
 HAVE_LOCK=
 acquire_lock() {
-  local waited=0 gone=0 holder
+  local waited=0 gone=0 holder="" held_start="" now_start
   while :; do
     if mkdir -m 700 "$LOCK" 2> /dev/null; then
-      printf '%s\n' "$$" > "$LOCK/pid"
+      printf '%s %s\n' "$$" "$OWN_START" > "$LOCK/pid" # the start time too: after a reboot, the same number can be another process
       HAVE_LOCK=1
       return 0
     fi
-    holder="$(cat "$LOCK/pid" 2> /dev/null || true)"
-    if [[ "$holder" =~ ^[0-9]+$ ]] && kill -0 "$holder" 2> /dev/null; then
+    holder="" held_start=""
+    read -r holder held_start < "$LOCK/pid" 2> /dev/null || true
+    if [[ "$holder" =~ ^[0-9]+$ ]] && kill -0 "$holder" 2> /dev/null &&
+      { [[ ! "$held_start" =~ ^[0-9]+$ ]] || { now_start="$(proc_start "$holder")" && [ "$now_start" = "$held_start" ]; }; }; then
       gone=0
     else
       gone=$((gone + 1)) # no pid yet (just made) or an owner that is gone: give it a moment, then take it over
@@ -497,37 +544,70 @@ SECONDS=0
 # written by the handler from the client's own "page :" line, in the account's folder, so it is not text that anyone in a chat could plant.
 # shellcheck disable=SC2016  # Python, not shell
 EYE_PY='import json, os, re, stat, sys, time
-path, world = sys.argv[1], sys.argv[2]
+path, world, margin, render, width, height = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4], sys.argv[5], sys.argv[6]
 try:
     info = os.lstat(path)
     if not stat.S_ISREG(info.st_mode) or info.st_size > 4096 or info.st_uid != os.getuid():
+        print("unreadable")  # the reason word is for the trace (docs/observability.md), never anything from the record
         sys.exit(1)
     with open(path, encoding="utf-8") as handle:
         eye = json.load(handle)
     name, cdp = eye["name"], eye["cdp"]
     if not (re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name) and re.fullmatch(r"http://127\.0\.0\.1:[1-9][0-9]{0,4}", cdp)):
+        print("unreadable")
         sys.exit(1)
-    if eye.get("world") != world or float(eye["expires"]) < time.time() + 45:
+    if float(eye["expires"]) < time.time():
+        print("expired")
+        sys.exit(3)  # over: nothing will ever attach to it, so the caller deletes the record
+    if eye.get("world") != world:
+        print("world")
         sys.exit(1)
+    if float(eye["expires"]) < time.time() + margin:
+        print("expiring")
+        sys.exit(1)
+    # The look asked for a render or a size the eye was not joined with: it cannot be had from this eye (exit 2 says so).
+    if eye.get("render", "cpu") != render or (width and (str(eye.get("width", 0)) != width or str(eye.get("height", 0)) != height)):
+        print("render_or_size")
+        sys.exit(2)
     print(name, cdp)
 except (OSError, ValueError, KeyError, TypeError):
+    print("unreadable")
     sys.exit(1)'
 RESIDENT=""
+ORIG_WAIT="$WAIT"
+# The eye must outlast the whole look (the time limit, but at most 150 s), or the body could end while the picture is being made.
+EYE_MARGIN="$LIMIT"
+[ "$EYE_MARGIN" -le 150 ] || EYE_MARGIN=150
+[ "$EYE_MARGIN" -ge 45 ] || EYE_MARGIN=45
 if [ "${SDLCA_LOOK_RESIDENT:-1}" != 0 ] && [ -f "$ACC/eye.json" ]; then
   eye_t0="$(now_ms)"
-  if EYE_OUT="$(python3 -I -B -c "$EYE_PY" "$ACC/eye.json" "$WORLD" 2> /dev/null)" && python3 -I -B -c 'import sys, urllib.request
+  EYE_RC=0
+  EYE_OUT="$(python3 -I -B -c "$EYE_PY" "$ACC/eye.json" "$WORLD" "$EYE_MARGIN" "$RENDER" "$WIDTH" "$HEIGHT" 2> /dev/null)" || EYE_RC=$?
+  if [ "$EYE_RC" -eq 2 ]; then
+    echo "sdlca-look: the resident eye was not made with the render or size asked for (SDLCA_LOOK_RENDER $RENDER${WIDTH:+, $WIDTH x $HEIGHT}), so this look joins cold" >&2
+  fi
+  # A record that ran out (exit 3) is deleted: the look holds the account's lock, and nothing can attach to it again.
+  if [ "$EYE_RC" -eq 3 ]; then rm -f "$ACC/eye.json"; fi
+  if [ "$EYE_RC" -eq 0 ] && python3 -I -B -c 'import sys, urllib.request
 urllib.request.build_opener(urllib.request.ProxyHandler({})).open(sys.argv[1] + "/json/version", timeout=3).read(1)' "${EYE_OUT##* }" > /dev/null 2>&1; then
     NAME="${EYE_OUT%% *}" CDP="${EYE_OUT##* }" RESIDENT=1
     [ "$WAIT" -le 2 ] || WAIT=2 # the world is already drawn
     trace look.attach dur_ms=$(($(now_ms) - eye_t0)) eye="$NAME"
   else
-    trace look.attach_failed dur_ms=$(($(now_ms) - eye_t0)) note="no_usable_resident_body_so_a_cold_join"
+    # The record is fine but its page does not answer (a reboot or a crashed browser): the record is stale, so it goes. The next /spawn writes a new one.
+    if [ "$EYE_RC" -eq 0 ]; then rm -f "$ACC/eye.json"; fi
+    if [ "$EYE_RC" -eq 0 ]; then EYE_OUT=no_answer; fi # the record is fine but the page did not answer
+    trace look.attach_failed dur_ms=$(($(now_ms) - eye_t0)) reason="${EYE_OUT:-unreadable}" note="no_usable_resident_body_so_a_cold_join"
   fi
 fi
-if [ -z "$RESIDENT" ]; then
+# cold_join: join the world with a new body of this look's own and find its page ($CDP). It is used when there is no usable resident body,
+# and again, once, when the resident page cannot be reached in the middle of a look.
+cold_join() {
 JOIN_RC=0
+local join_t0
+join_t0="$(now_ms)"
 run_limited "$(left)" bash -c "$JOIN_SH" _ "$WORLD" "$NAME" "$((LIMIT + 30))" "$WORK/page" "$PAGE_SED" "$RENDER" "$WIDTH" "$HEIGHT" || JOIN_RC=$?
-trace look.join dur_ms=$(($(now_ms) - LOOK_T0)) rc="$JOIN_RC"
+trace look.join dur_ms=$(($(now_ms) - join_t0)) rc="$JOIN_RC"
 mapfile -t PAGES < <(sort -u "$WORK/page" 2> /dev/null || true)
 [ "${#PAGES[@]}" -ne 1 ] || CDP="${PAGES[0]}" # known now, so that the cleanup can look for what listens there
 case "$JOIN_RC" in
@@ -542,30 +622,45 @@ for pid in $(listener_pids "${CDP##*:}"); do
   born_after_us "$pid" ||
     die "the page address names port ${CDP##*:}, which a program that was already running before this look began holds; refusing to attach to it, because it is not a browser that this join started"
 done
-fi
+}
+[ -n "$RESIDENT" ] || cold_join
 [ "$(left)" -ge 1 ] || die "the join used up the time limit of $LIMIT seconds (SDLCA_LOOK_TIMEOUT) before the screenshot could start"
 # The software renderer draws nothing until the world has loaded, which can take a minute or more, so the first pictures are blank (about
 # 4 KB; a real scene is many times that). The first picture is taken after wait-seconds. While a picture is blank this waits
 # SDLCA_LOOK_POLL seconds and takes another, until the time limit. When a real picture came only after blank ones, the scene is still
 # filling in: it waits SDLCA_LOOK_SETTLE seconds, takes one more and keeps that. A real picture at the first try is kept as it is.
+if [ "$RENDER" = gpu ]; then R_NAME="the gpu renderer (SDLCA_LOOK_RENDER=gpu)"; else R_NAME="the software renderer"; fi
 MIN_REAL=20000 # bytes: below this a picture counts as blank
 GOOD="$WORK/good.png"
+CAP_FRAME=85 CAP_PLACE=45 CAP_AIM=45 ATTEMPT=0
 HAVE=0 BLANK_SEEN=0 SETTLING=0 TIMED_OUT=0 BUSY_SEEN=0 NOTED=0 SHOT_RC=0 SHOT_SIZE=0
 
 # take_shot <wait-seconds>: one picture, into $SHOT. It sets SHOT_RC (the tool's status: 124 or 137 means that this attempt ran out of
 # time, 3 that the page was too busy drawing to answer, which shot.mjs says on its own) and SHOT_SIZE (the picture's size in bytes, or 0).
 take_shot() {
-  local cap=$((10#$1 + 45))
+  # Placing the body and aiming the camera take about 5 s and 15 s on the software renderer, and the picture itself 10 to 25 s, so a look that
+  # does both needs well over the 45 s of a plain one. (A cap of 47 s killed every first attempt in a measured turn, and the work was done twice.)
+  # The caps come from named parts: a picture (CAP_FRAME, the 75 s of lib/shot.mjs's screenshot limit plus a margin), placing (CAP_PLACE) and aiming (CAP_AIM).
+  local cap=$((10#$1 + CAP_FRAME))
+  [ "$AT" = - ] || cap=$((cap + CAP_PLACE))
+  { [ "$FACE" = - ] && [ "$YAW" = - ] && [ "$PITCH" = - ]; } || cap=$((cap + CAP_AIM))
   [ "$(left)" -ge "$cap" ] || cap="$(left)"
   rm -f "$SHOT"
   SHOT_RC=0
   local shot_t0
   shot_t0="$(now_ms)"
   # The tool's own "saved <path>" line is not shown: its path is the private one. This tool says where the picture is, below.
-  run_limited "$cap" bun "$SDLCA_CODE_DIR/lib/shot.mjs" "$CDP" "$SHOT" "$1" "$YAW" "$PITCH" "$NAME" "$AT" "$FACE" < /dev/null > /dev/null || SHOT_RC=$?
+  # A later attempt tells the tool so (the last argument), so that it does not place and aim all over again.
+  local retry=0
+  [ "$ATTEMPT" -eq 0 ] || retry=1
+  ATTEMPT=$((ATTEMPT + 1))
+  run_limited "$cap" bun "$SDLCA_CODE_DIR/lib/shot.mjs" "$CDP" "$SHOT" "$1" "$YAW" "$PITCH" "$NAME" "$AT" "$FACE" "$STANDOFF" "$retry" < /dev/null > /dev/null || SHOT_RC=$?
   SHOT_SIZE=0
   if [ "$SHOT_RC" -eq 0 ] && [ -f "$SHOT" ]; then SHOT_SIZE="$(wc -c < "$SHOT" | tr -d ' ')"; fi
-  trace look.shot dur_ms=$(($(now_ms) - shot_t0)) rc="$SHOT_RC" bytes="$SHOT_SIZE"
+  # blank=1 when a picture was made but is smaller than MIN_REAL: the reader (sdlca-trace) counts this field, so the rule lives here only.
+  local blank=0
+  { [ "$SHOT_RC" -eq 0 ] && [ "$SHOT_SIZE" -gt 0 ] && [ "$SHOT_SIZE" -lt "$MIN_REAL" ]; } && blank=1
+  trace look.shot dur_ms=$(($(now_ms) - shot_t0)) rc="$SHOT_RC" bytes="$SHOT_SIZE" blank="$blank" cap="$cap"
 }
 
 # pause <seconds>: wait, but never past the time limit. It waits the way run_limited does, so that a signal is handled at once.
@@ -594,6 +689,19 @@ while [ "$(left)" -ge 1 ]; do
       ;;
     124 | 137) TIMED_OUT=1 ;; # this attempt ran out of time; there may be time for another
     3) TIMED_OUT=0 BUSY_SEEN=1 ;; # the page is too busy drawing to answer while the world loads: ask again
+    5)
+      # The page could not be reached at all. A resident body can have ended in the middle of the look: join cold, once, and go on.
+      if [ -n "$RESIDENT" ] && [ "$HAVE" -eq 0 ]; then
+        trace look.attach_lost eye="$NAME"
+        echo "sdlca-look: the resident body's page could not be reached; joining the world cold instead" >&2
+        RESIDENT="" NAME="look$$" ATTEMPT=0 next_wait="$ORIG_WAIT"
+        cold_join
+        [ "$(left)" -ge 1 ] || die "the join used up the time limit of $LIMIT seconds (SDLCA_LOOK_TIMEOUT) before the screenshot could start"
+        continue
+      fi
+      [ "$HAVE" -eq 1 ] && break
+      exit "$SHOT_RC"
+      ;;
     *)
       [ "$HAVE" -eq 1 ] && break
       exit "$SHOT_RC" # the screenshot tool has said why
@@ -602,6 +710,7 @@ while [ "$(left)" -ge 1 ]; do
   [ "$SETTLING" -eq 0 ] || break # that was the picture after the settling wait: done, whatever it was
   if [ "$HAVE" -eq 1 ]; then
     [ "$BLANK_SEEN" -eq 1 ] || break # a real picture at the first try: done
+    [ -z "$RESIDENT" ] || break # a resident body's world is already drawn: an earlier attempt that failed was a slow one, not a loading one
     SETTLING=1
     pause "$SETTLE"
     continue
@@ -609,14 +718,14 @@ while [ "$(left)" -ge 1 ]; do
   BLANK_SEEN=1 # no real picture yet, whatever the reason: a real one that comes later is a late one, and the scene may still be filling in
   if [ "$NOTED" -eq 0 ]; then
     NOTED=1
-    echo "sdlca-look: no real picture yet: the software renderer draws nothing until the world has loaded, which can take a minute or more. Waiting for it (up to $LIMIT seconds in all)" >&2
+    echo "sdlca-look: no real picture yet: $R_NAME draws nothing until the world has loaded, which can take a minute or more. Waiting for it (up to $LIMIT seconds in all)" >&2
   fi
   pause "$POLL"
 done
 if [ "$HAVE" -ne 1 ]; then
   [ "$TIMED_OUT" -eq 0 ] || die "the screenshot did not finish within the time limit of $LIMIT seconds (SDLCA_LOOK_TIMEOUT)"
-  [ "$BUSY_SEEN" -eq 0 ] || die "no picture could be taken when the time limit of $LIMIT seconds (SDLCA_LOOK_TIMEOUT) ran out: the page was too busy drawing to answer, because the world had not finished loading in the software renderer. Try again with a larger SDLCA_LOOK_TIMEOUT"
-  die "every picture was blank when the time limit of $LIMIT seconds (SDLCA_LOOK_TIMEOUT) ran out: the software renderer draws nothing until the world has loaded, and this world had not finished loading. Try again with a larger SDLCA_LOOK_TIMEOUT"
+  [ "$BUSY_SEEN" -eq 0 ] || die "no picture could be taken when the time limit of $LIMIT seconds (SDLCA_LOOK_TIMEOUT) ran out: the page was too busy drawing to answer, because the world had not finished loading in $R_NAME. Try again with a larger SDLCA_LOOK_TIMEOUT"
+  die "every picture was blank when the time limit of $LIMIT seconds (SDLCA_LOOK_TIMEOUT) ran out: $R_NAME draws nothing until the world has loaded, and this world had not finished loading. Try again with a larger SDLCA_LOOK_TIMEOUT. (A blank picture with gpu can also mean that the graphics card is not in use: run spawn client join $WORLD --render gpu by hand to see.)"
 fi
 python3 -I -B -c "$PLACE_PY" "$GOOD" "$OUT" || exit 1 # it has said why
 echo "saved $OUT"

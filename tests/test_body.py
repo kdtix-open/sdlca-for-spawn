@@ -261,6 +261,16 @@ class BodyCase(unittest.TestCase):
 
 
 class PlanTests(BodyCase):
+    def test_a_run_leaves_a_trace_with_no_address_or_file_name(self):
+        self.answer("GET", "/api/agent/v1/me", (200, ME))
+        result = self.body(self.picture, env={"ACC": self.account})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with open(os.path.join(self.account, "trace.jsonl")) as handle:
+            text = handle.read()
+        record = json.loads(text.strip().splitlines()[-1])
+        self.assertEqual((record["ev"], record["rc"]), ("body.run", 0))
+        self.assertNotIn(os.path.basename(self.picture), text)
+
     def test_a_dry_run_asks_once_who_the_agent_is_and_changes_nothing(self):
         self.answer("GET", "/api/agent/v1/me", (200, ME))
         result = self.body(self.picture)

@@ -48,4 +48,11 @@ check() { # check <description> <command...>
   local d="$1"; shift
   if "$@"; then ok "$d"; else bad "$d"; fi
 }
-finish() { [ "$FAILS" -eq 0 ] || { echo "$FAILS failure(s)"; exit 1; }; }
+FINISHED=0
+finish() { FINISHED=1; [ "$FAILS" -eq 0 ] || { echo "$FAILS failure(s)"; exit 1; }; }
+# A test file that ends without reaching finish (a setup command that stopped it, or a merge that cut it short) must not pass quietly.
+unfinished() {
+  local rc=$?
+  if [ "$FINISHED" -eq 0 ] && [ "$rc" -eq 0 ]; then echo "  FAIL the test file ended without reaching finish (it was cut short)"; exit 1; fi
+}
+trap unfinished EXIT

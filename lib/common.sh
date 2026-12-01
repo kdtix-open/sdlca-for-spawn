@@ -60,15 +60,43 @@ load_account() {
   export ACC ACCOUNT
 }
 
+# The in-turn net. The listener starts the agent with SDLCA_TURN_ACCOUNT (whose turn it is) and SDLCA_TURN_TOKEN_FILE (that
+# account's token file). A tool that acts as an account calls one of these, so an agent in a turn cannot use it as another
+# account. It is a net and not a barrier: the agent runs as your user and can unset a variable or read a file directly
+# (docs/security-model.md, "The in-turn net").
+# refuse_in_turn <what>: stop when running inside an agent turn.
+refuse_in_turn() {
+  [ -z "${SDLCA_TURN_ACCOUNT:-}" ] || die "$1 is not available inside an agent turn"
+}
+# turn_account_only <account>: inside a turn only the turn's own account may be named.
+turn_account_only() {
+  [ -z "${SDLCA_TURN_ACCOUNT:-}" ] || [ "$1" = "$SDLCA_TURN_ACCOUNT" ] ||
+    die "inside an agent turn only the turn's own account ($SDLCA_TURN_ACCOUNT) may be named"
+}
+# turn_token_only: inside a turn SPAWN_TOKEN_FILE must still be the turn's own token file.
+turn_token_only() {
+  [ -z "${SDLCA_TURN_ACCOUNT:-}" ] || [ -z "${SDLCA_TURN_TOKEN_FILE:-}" ] && return 0
+  [ "$(readlink -f -- "${SPAWN_TOKEN_FILE:-}")" = "$(readlink -f -- "$SDLCA_TURN_TOKEN_FILE")" ] ||
+    die "inside an agent turn only the turn's own account token may be used"
+}
+
 # check_origin <origin>
 # Prints the origin without a trailing slash, or stops. A token may only be sent to an https origin, to plain http
 # on this machine, or to file:// when a test asks for it (SDLCA_ALLOW_FILE_ORIGIN=1); never to an origin with
 # user information in it (https://www.spawn.co@elsewhere.example).
 check_origin() {
+  local rest auth
   case "$1" in
     *@*) die "refusing to send a token to '$1' (an origin must not contain user information)" ;;
-    https://?*) ;;
-    http://127.0.0.1 | http://127.0.0.1[:/]* | http://localhost | http://localhost[:/]*) ;;
+    https://?* | http://127.0.0.1 | http://127.0.0.1[:/]* | http://localhost | http://localhost[:/]*)
+      # The host part is letters, digits, dots and hyphens with an optional numeric port, and nothing after it that a URL
+      # parser might read differently from curl (a backslash, a space or a control character).
+      rest="${1#*://}"
+      auth="${rest%%/*}"
+      [[ "$auth" =~ ^[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]] || die "refusing to send a token to '$1' (the host part is not a plain host name and port)"
+      case "$rest" in *[[:cntrl:]]* | *\\* | *' '*) die "refusing to send a token to '$1' (an origin must not contain a space, backslash or control character)" ;; esac
+      case "$1" in http://*) [[ "$auth" =~ ^(127\.0\.0\.1|localhost)(:[0-9]{1,5})?$ ]] || die "refusing to send a token to '$1' (use an https origin)" ;; esac
+      ;;
     file://?*) [ "${SDLCA_ALLOW_FILE_ORIGIN:-}" = 1 ] || die "refusing to send a token to '$1' (use an https origin)" ;;
     *) die "refusing to send a token to '$1' (use an https origin)" ;;
   esac
@@ -92,8 +120,14 @@ spawn_curl() {
   local tok
   tok="$(<"$SPAWN_TOKEN_FILE")"
   valid_token "$tok" || die "the token in $SPAWN_TOKEN_FILE has a character a token never has (a space, line break, quote or backslash); store it again with sdlca-token"
+  # No redirect (curl would send the header on), only http or https (file only when a test asks), and no proxy for a plain-http
+  # URL (a proxy would carry the token, in clear text, to another host; the Python tools do the same). Pinned here so a later
+  # ~/.curlrc or environment change cannot loosen them.
+  local a proto='=https,http' noproxy=()
+  [ "${SDLCA_ALLOW_FILE_ORIGIN:-}" = 1 ] && proto='=https,http,file'
+  for a in "$@"; do case "$a" in http://*) noproxy=(--noproxy '*') ;; esac; done
   printf 'header = "Authorization: Bearer %s"\n' "$tok" |
-    curl -q -sS --fail --globoff --max-time "${SDLCA_HTTP_TIMEOUT:-30}" -K - "$@"
+    curl -q -sS --fail --globoff --max-redirs 0 --proto "$proto" "${noproxy[@]}" --max-time "${SDLCA_HTTP_TIMEOUT:-30}" -K - "$@"
 }
 
 # cursor_advance <cursor>
@@ -125,6 +159,29 @@ now_ms() {
   fi
 }
 
+# look_size <width> <height>: succeeds when both are empty (no size asked for) or both are whole numbers in range (width 320 to 3840,
+# height 180 to 2160). It says nothing. One rule for the resident eye (sdlca-on-chat) and for a look (sdlca-look).
+look_size() {
+  local w="${1:-}" h="${2:-}"
+  [ -n "$w" ] || [ -n "$h" ] || return 0
+  [[ "$w" =~ ^[0-9]{3,4}$ ]] && [[ "$h" =~ ^[0-9]{3,4}$ ]] || return 1
+  [ "$((10#$w))" -ge 320 ] && [ "$((10#$w))" -le 3840 ] && [ "$((10#$h))" -ge 180 ] && [ "$((10#$h))" -le 2160 ]
+}
+
+# trace_rotate <file>: start the trace file again once it is over 4 MB, keeping the two older ones (.1, then .2). Under a lock and checked again
+# inside it, so that two writers that both saw a large file do not both rename it (the second would replace .1 with a nearly empty file).
+# lib/sdlca_trace.py does the same, with the same lock file ($file.lock).
+trace_rotate() {
+  local file="$1"
+  command -v flock > /dev/null 2>&1 || return 0 # no lock tool: do not rotate (the file only grows), never lose a line
+  (
+    flock -n 9 || exit 0
+    [ "$(stat -c %s "$file" 2> /dev/null || echo 0)" -gt 4194304 ] || exit 0
+    mv -f "$file.1" "$file.2" 2> /dev/null || true
+    mv -f "$file" "$file.1" 2> /dev/null || true
+  ) 9> "$file.lock" 2> /dev/null || true
+}
+
 # trace <event> [key=value ...]
 # Adds one line of JSON to the account's trace file ($ACC/trace.jsonl; SDLCA_TRACE=0 turns it off): when it happened (ts, ms), which turn
 # (SDLCA_TURN_ID, set by sdlca-on-chat and passed to the agent's tools), what happened (ev), and the facts given. A value that is a whole
@@ -136,12 +193,14 @@ trace() {
   local file="$ACC/trace.jsonl" ev="${1:-}" line k v kv
   shift || true
   ev="${ev//[^A-Za-z0-9._-]/_}"
+  ev="${ev:0:60}"
   line="{\"ts\":$(now_ms),\"turn\":\"${SDLCA_TURN_ID:--}\",\"ev\":\"$ev\""
   for kv in "$@"; do
     k="${kv%%=*}"
     v="${kv#*=}"
     k="${k//[^A-Za-z0-9_]/_}"
-    if [[ "$v" =~ ^-?[0-9]{1,15}$ ]]; then
+    case "$k" in ts | turn | ev) continue ;; esac # reserved: a fact cannot overwrite the event's own keys
+    if [[ "$v" =~ ^(0|-?[1-9][0-9]{0,14})$ ]]; then # a leading zero or "-0" would not be JSON: that is text
       line+=",\"$k\":$v"
     else
       v="${v//[^A-Za-z0-9._:@\/ -]/_}"
@@ -149,7 +208,9 @@ trace() {
     fi
   done
   line+="}"
-  if [ -f "$file" ] && [ "$(stat -c %s "$file" 2> /dev/null || echo 0)" -gt 4194304 ]; then mv -f "$file" "$file.1" 2> /dev/null || true; fi
+  if [ -f "$file" ] && [ "$(stat -c %s "$file" 2> /dev/null || echo 0)" -gt 4194304 ]; then trace_rotate "$file"; fi
+  # The file holds world names and sender handles: it is made private (0600) when it is first created.
+  [ -e "$file" ] || (umask 077 && : > "$file") 2> /dev/null || true
   printf '%s\n' "$line" >> "$file" 2> /dev/null || true
   return 0
 }

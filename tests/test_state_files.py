@@ -107,6 +107,65 @@ class RateLimitTests(unittest.TestCase):
         self.assertEqual(py(RATELIMIT, self.tmp.name, "2", "3600").returncode, 2)  # a directory
 
 
+class DurableStateTests(unittest.TestCase):
+    """dedupe.py and ratelimit.py replace their file through a temp file, so a cut leaves the old file or the new one (RELIABILITY-05)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def check_module(self, module, payload):
+        path = os.path.join(self.tmp.name, "state")
+        with open(path, "wb") as handle:
+            handle.write(b"keep-me\n")
+        real_replace = os.replace
+
+        def boom(a, b):
+            raise OSError("power cut")
+
+        os.replace = boom
+        try:
+            with self.assertRaises(OSError):
+                module.write_durably(path, payload)
+        finally:
+            os.replace = real_replace
+        with open(path, "rb") as handle:
+            self.assertEqual(handle.read(), b"keep-me\n")  # the old content, not an empty or partial file
+        self.assertEqual([n for n in os.listdir(self.tmp.name) if n.startswith(".state.")], [])
+        module.write_durably(path, payload)
+        with open(path, "rb") as handle:
+            self.assertEqual(handle.read(), payload)
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+    def test_dedupe_replaces_whole_or_not_at_all(self):
+        import dedupe
+        self.check_module(dedupe, b"evt-1\n")
+
+    def test_ratelimit_replaces_whole_or_not_at_all(self):
+        import ratelimit
+        self.check_module(ratelimit, b"1.000\n")
+
+    def test_the_lock_is_a_separate_file_so_a_replace_cannot_unlock_a_waiter(self):
+        path = os.path.join(self.tmp.name, "handled.ids")
+        self.assertEqual(py(DEDUPE, "add", path, "evt-1").returncode, 0)
+        self.assertTrue(os.path.exists(path + ".lock"))
+        runs = os.path.join(self.tmp.name, "runs.log")
+        self.assertEqual(py(RATELIMIT, runs, "5", "3600").returncode, 0)
+        self.assertTrue(os.path.exists(runs + ".lock"))
+
+    def test_concurrent_adds_lose_no_id(self):
+        path = os.path.join(self.tmp.name, "handled.ids")
+        threads = [threading.Thread(target=py, args=(DEDUPE, "add", path, "evt-%d" % i)) for i in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        with open(path) as handle:
+            self.assertEqual(len(handle.read().split()), 8)
+
+
 class ReadTokenTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

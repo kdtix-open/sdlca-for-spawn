@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# Runs sdlca-maint.service once a day. Persistent=true makes it run at the next start when the machine was off at the scheduled time
+# (a laptop, or a WSL distro that was not running). scripts/install.sh renders this file into ~/.config/systemd/user/.
+[Unit]
+Description=SDLCA agent kit housekeeping, daily
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -53,7 +53,7 @@ Run the first command again, the one without `--apply`. The plan now says `wears
 
 ### 4. See it
 
-A body is shown while the agent is in a world, and the kit's agent is in a world only while `sdlca-look` takes a screenshot. To look at the new body, open the world in your own browser while the agent stands in it. This puts the agent in the world for five minutes, and everyone in the room can see it:
+A body is shown while the agent is in a world. The kit's agent is in a world while `sdlca-look` takes a screenshot, and for `SDLCA_PRESENCE_TTL` seconds after you send `/spawn` in that world's chat (`/leave` ends it; see [Looking at a world](looking-at-a-world.md)). To look at the new body, open the world in your own browser while the agent stands in it. Sending `/spawn` is the kit's own way; or this command puts the agent in the world for five minutes, and everyone in the room can see it:
 
 ```bash
 bin/sdlca-as alice spawn client join @alice/game-1 --ttl 300 --render none
@@ -165,7 +165,6 @@ Spawn refused this with `body_not_carried`, both for the address printed after a
 These are planned, and the kit does not do them today.
 
 - A face for the agent (Spawn lets an agent set a small picture of itself).
-- A body that stays in a room, instead of appearing only while a screenshot is taken.
 - Making a shared body the profile body of a second agent without a sculpt of its own, which needs Spawn to accept it, or a world that the agent owns.
 - Listing the sculpts and characters that an agent already has. Today the ids come from your own log.
 

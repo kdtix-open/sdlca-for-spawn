@@ -37,6 +37,7 @@ import urllib.request
 import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import addr  # noqa: E402
 import safeurl  # noqa: E402
 
 PROG = "sdlca-body"
@@ -60,7 +61,7 @@ MIN_POLL, MAX_POLL = 1, 300  # SDLCA_BODY_POLL, seconds between the checks on a 
 RATE_LIMIT_PAUSE = 10  # seconds to wait after a 429 that names no time
 NOT_FOUND_GRACE = 3  # checks on a sculpt that was only just started may find nothing at first
 MARKER = "body-sculpt.json"  # in the account's folder: the record that stops a second paid sculpt
-WORLD_RE = re.compile(r"@{1,2}[A-Za-z0-9_.-]{1,64}/[A-Za-z0-9_.-]{1,64}")  # a world's address, as Spawn lists it
+WORLD_RE = addr.WORLD_RE  # a world's address, as Spawn lists it
 TEMP_RE = re.compile(r"[A-Za-z0-9_./-]{1,300}")  # the temporary name Spawn gives an upload by address
 MEDIA_RE = re.compile(r"[a-z0-9][a-z0-9.+-]{0,40}/[a-z0-9][a-z0-9.+-]{0,60}")  # a content type
 ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}")  # a job, character or asset id (Spawn's are UUIDs); it goes into a URL path
@@ -1228,4 +1229,10 @@ def main(argv, env=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    import sdlca_trace
+
+    _t0 = time.time()
+    _rc = main(sys.argv[1:])
+    if not os.environ.get("SDLCA_ASSET_MODE"):  # sdlca-asset writes its own asset.upload
+        sdlca_trace.emit("body.run", dur_ms=(time.time() - _t0) * 1000, rc=_rc if isinstance(_rc, int) else 1)  # no address, no file name, no text
+    sys.exit(_rc)

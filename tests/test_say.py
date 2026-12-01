@@ -198,6 +198,13 @@ class SayTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("refusing to send a token", result.stderr)
 
+    def test_an_origin_a_parser_could_read_two_ways_is_refused(self):
+        for origin in ("https://evil.example\\.spawn.co", "http://localhost:80\\evil", "https://a b", "https://x.example?.spawn.co"):
+            env = dict(self.env, SPAWN_ORIGIN=origin)
+            result = helpers.run(["python3", "-I", "-B", os.path.join(helpers.ROOT, "bin", "sdlca-say"), "dm", "@alice", "-"], env=env, stdin="hi")
+            self.assertNotEqual(result.returncode, 0, origin)
+            self.assertIn("refusing to send a token", result.stderr)
+
     def test_an_origin_with_user_information_is_refused(self):
         env = dict(self.env, SPAWN_ORIGIN="https://www.spawn.co@elsewhere.example")
         result = helpers.run(["python3", "-I", "-B", os.path.join(helpers.ROOT, "bin", "sdlca-say"), "dm", "@alice", "-"], env=env, stdin="hi")

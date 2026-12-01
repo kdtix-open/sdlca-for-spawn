@@ -95,6 +95,7 @@ import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gitcred  # noqa: E402
+import home as kit_home  # noqa: E402
 
 USAGE = "usage: python3 -I -B lib/refresh.py CLONE_DIR [GIT_ADDRESS]\n"
 DEFAULT_TIMEOUT = 60
@@ -126,6 +127,15 @@ GIT_SETTINGS = (
     "user.name=sdlca-refresh",  # the name in the reflog line of a fast-forward: the clone's own user.name is never written to a file
     "user.email=sdlca-refresh@users.noreply.invalid",
 )
+
+# The only GIT_* variables an account's environment may pass on to git (the code below sets the rest itself).
+ALLOWED_GIT_ENVIRONMENT = frozenset({
+    "GIT_ALLOW_PROTOCOL", "GIT_TERMINAL_PROMPT", "GIT_NO_LAZY_FETCH", "GIT_CEILING_DIRECTORIES",
+    # Which configuration FILES git reads (and the name on a fast-forward's reflog line). They name files and carry no setting of
+    # their own, unlike GIT_CONFIG_COUNT, GIT_CONFIG_KEY_n and GIT_CONFIG_PARAMETERS, which are dropped.
+    "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
+    "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
+})
 
 # Variables that can redirect git to another repository, or make it run a program.
 DROPPED_ENVIRONMENT = (
@@ -160,7 +170,7 @@ REMOTE_KEY = re.compile(r"remote\.(.+)\.([^.]+)")  # remote.<name>.<variable>: t
 PLAIN_REMOTE_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")  # what the name of a remote looks like when it is a name and not an address
 CREDENTIAL_HELPER = re.compile(r"credential\.(?:(.+)\.)?helper")
 HELPER_SHAPE = re.compile(r"!f\(\) \{ echo username=(.+); echo password=\$\(cat (.+)\); \}; f")
-ACCOUNT_TOKEN = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}(?:/[a-z0-9][a-z0-9_-]{0,63})?/token")  # the kit's account names (valid_account_name)
+ACCOUNT_TOKEN = re.compile(kit_home.ACCOUNT_PATTERN + "/token")  # the kit's account names (valid_account_name)
 
 USERINFO_IN_URL = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/\s]*@")
 SECRET_SHAPES = re.compile(r"(?:sak_|sbk_|xox[a-z]-|xapp-|ghp_|gho_|github_pat_|glpat-)[A-Za-z0-9_-]+")
@@ -231,6 +241,11 @@ def git_environment(environ, clone):
     env = dict(environ)
     for name in DROPPED_ENVIRONMENT:
         env.pop(name, None)
+    # Everything else that git reads from GIT_* (GIT_TRACE_CURL prints the Authorization header, GIT_CONFIG_COUNT and
+    # GIT_CONFIG_PARAMETERS inject settings, GIT_EXEC_PATH and GIT_TEMPLATE_DIR pick programs, GIT_SSL_NO_VERIFY turns off
+    # certificate checks) is dropped too: only a short allowed set survives.
+    for name in [n for n in env if n.upper().startswith("GIT_") and n not in ALLOWED_GIT_ENVIRONMENT]:
+        del env[name]
     env["PATH"] = safe_path(environ.get("PATH"))
     env["GIT_TERMINAL_PROMPT"] = "0"  # a prompt would hang a turn that nobody can answer
     env["GIT_NO_LAZY_FETCH"] = "1"  # git 2.44 and newer: a missing object is never fetched on demand from a promisor remote (older git ignores it)

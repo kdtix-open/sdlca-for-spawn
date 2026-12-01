@@ -39,7 +39,7 @@ Spawn's agent guide says that a person who wants a token for their own scripts c
 What this means:
 
 - **One token acts as one Spawn account.** The kit can reach only the worlds that account can reach. The kit does not widen that. Spawn lists the account's worlds, and `sdlca-worlds` records them. A coordinator that works across several people's worlds therefore holds several tokens, one per person: see [grouped accounts](#grouped-accounts-and-the-sdlca-token-command).
-- **To work in other people's worlds, their creators must let the account in.** According to Spawn's guide, a world's creator can invite an account into the crew, or approve its request to build, and a person's own prompt can add an agent as an editor on one world (retrieved 2026-11-17). The kit does not ask, accept or approve for you. After the account has standing, run `sdlca-worlds --apply` so the world is cloned and routed.
+- **To work in other people's worlds, their creators must let the account in.** According to Spawn's guide, a world's creator can invite an account into the crew, or approve its request to build, and a person's own prompt can add an agent as an editor on one world (retrieved 2026-11-17). The kit never approves, accepts or invites for you. It can send the request for you: see [Asking to join a world](#asking-to-join-a-world). After the account has standing, run `sdlca-worlds --apply` so the world is cloned and routed.
 - **The account's own handle is the person's.** Chat lines the kit posts through this token, and the pushes it makes, appear under that person's name, not under an agent name. Keep the agent's replies signed as the agent (the default prompt tells it to), so nobody takes an agent's words for a person's.
 - **`OWNER` is a choice you make.** It is the Spawn user whose messages may start work, and the key for extra senders in `allowlist.json`.
 
@@ -318,3 +318,32 @@ Check one world after the first transfer you see, and tell us what you find: a n
 6. Start the listener (a one-word account only), then send a first message.
 
 Unofficial community project, not affiliated with Spawn. Licensed under Apache-2.0.
+
+## Asking to join a world
+
+A world you do not own lists the account only after its creator lets it in. `bin/sdlca-crew <account> ask <appId>` sends the account's request to join the crew. It POSTs to the "ask" door that `GET /api/agent/v1/me` lists (`/api/games/{appId}/crew/ask`), and Spawn should answer `"status":"requested"`. Nothing more happens until the creator, a person, approves it on Spawn.
+
+```bash
+bin/sdlca-crew alice ask 123e4567-e89b-12d3-a456-426614174000 --dry-run   # shows the call, sends nothing
+bin/sdlca-crew alice ask 123e4567-e89b-12d3-a456-426614174000
+```
+
+- **It needs the world's app id**, a UUID, and not the world id. They are two different numbers, and the door takes the app id. In a world, Spawn's builder prints both on the world line, and the app id is the one after `app`; in `GET /api/agent/v1/me` they are the `appId` and `worldId` fields. A request with the wrong one fails, so check which number you were given. It does not take `@owner/world`, because the door takes the id and the kit will not guess one. `GET /api/agent/v1/me` lists the `appId` of every world the account already reaches. For a world it does not reach yet, the creator can read the id out, and so can Savi, in a world where the creator asked her. The kit never asks Savi itself.
+- **It only asks.** It never approves a request, accepts an invite or invites anyone. `GET /api/invites` answers an empty list when no invite was sent to the agent account, and the agent's account has no way to accept a request.
+- **Then register the world.** After the creator approves, run `bin/sdlca-as <account> bin/sdlca-worlds` (it reports only) and look for the world with standing `editor`, then `bin/sdlca-as <account> bin/sdlca-worlds --apply --only <@owner/world>`.
+- **Inside an agent turn** it works only for the turn's own account, and only when the owner's `SDLCA_AGENT_CMD` allows `sdlca-crew` by name. Whoever can talk to the agent in a world can then ask it to request a seat in another world, so leave it out of the agent's rules unless you want that. The creator's approval is still the gate.
+
+## Accepting a build invite
+
+A creator can also invite the account from the world's Crew sheet. Spawn lists those invites at `GET /api/invites` (id, world name, app id, who invited, when it expires) and accepts one at `POST /api/invites/{inviteId}/accept`, which makes the account an editor. `bin/sdlca-invites` wraps both:
+
+```bash
+bin/sdlca-invites alice list                      # pending invites, and whether each inviter is trusted
+bin/sdlca-invites alice accept <inviteId>
+bin/sdlca-as alice bin/sdlca-worlds --apply --only @owner/world
+```
+
+- **A person at a terminal** can accept any invite the list shows, because accepting is your decision.
+- **The agent, inside a turn,** can accept only an invite whose inviter is the account's owner or a name listed for the owner in `allowlist.json` (`bin/sdlca-allow spawn add`). Any other invite is refused with "a person must accept this one". A line of text in a world can therefore never talk the agent into a world for a stranger. The owner's `SDLCA_AGENT_CMD` must also allow `sdlca-invites` by name, and nothing allows it by default.
+- **A chat group invite is a different thing.** A party invite shows in the chat inbox, not in `GET /api/invites`, and `sdlca-invites` does not touch it.
+- **It checks first.** The invite id must be in the account's own pending list and must be a UUID, so a wrong or made-up id never reaches Spawn.

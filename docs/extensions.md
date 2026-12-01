@@ -80,7 +80,7 @@ The examples use the account `alice`, an extension called `demo`, and a key name
 
 There are two ways, set by `inject` in the manifest.
 
-- **`wrapper` (the default).** The agent's own environment never holds the key. The agent runs the tool through `sdlca-ext run alice demo -- tool args`, which reads the key and starts that one command with it. Inside an agent turn `run` works only for the turn's own account, only for an enabled extension and only for the commands in its manifest. The permission rule that `allow` prints names that exact form, so an agent cannot use the wrapper to run something else. Limit: the tool itself may keep its own sign-in in your home folder, and the agent runs as you; the wrapper cannot hide that.
+- **`wrapper` (the default).** The agent's own environment never holds the key. The agent runs the tool through `sdlca-ext run alice demo -- tool args`, which reads the key and starts that one command with it. Inside an agent turn `run` works only for the turn's own account, only for an enabled extension and only for the commands in its manifest. When you run it yourself, outside a turn, the list of commands is not enforced: you may run any program on an absolute `PATH` entry with the extension's keys, because you could do that with the key file anyway. The permission rule that `allow` prints names that exact form, so an agent cannot use the wrapper to run something else. Limit: the tool itself may keep its own sign-in in your home folder, and the agent runs as you; the wrapper cannot hide that.
 - **`env`.** The handler puts the declared keys in the agent's environment for the turn. Use this only when something outside the kit's control reads the key from the environment, which is the case for an MCP server that takes a `${NAME}` value. An agent that may run any command can read its environment, so the rules that `allow` prints are narrow, and you should keep them narrow.
 
 An extension that uses `${NAME}` in an MCP server must use `env`. The validator checks this.
@@ -107,7 +107,7 @@ Servers go in the manifest in the same shape that Claude Code takes, with these 
 ## Limits and what is planned
 
 - One manifest version exists. A field that is added later will be optional.
-- The `check` and `commands` rules are guards, not proof of safety. Read the extension before you turn it on.
+- The `check` and `commands` rules are guards, not proof of safety. Read the extension before you turn it on. Both are lists of names to refuse (programs that run other programs, print the environment or read any file, such as `head`, `grep`, `jq` and `base64`; and credential names that change the PATH, proxy, certificate or runtime options, such as `HTTPS_PROXY`, `SSL_CERT_FILE` and `PERL5OPT`). A list of names cannot name everything, so a program you did not expect may still read a file. `sdlca-ext run` looks the command up only in absolute PATH entries, and refuses one in a folder that group or others can write to.
 - A shared index of community extensions is planned. Today you find them by their repository.
 
 Unofficial community project, not affiliated with Spawn. Licensed under Apache-2.0.

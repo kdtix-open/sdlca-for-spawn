@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Ask "is this account ready, end to end?" and get one line per check: ok, warn or FAIL. It is read-only and calls no network: it reads
+# no token (it only looks at the token file's mode), prints no value from any env file, and changes nothing. Checks: the account's env file
+# (mode, the variables it must set), the token file (there, mode 0600), SDLCA_AGENT_CMD (set, its program on PATH), the spawn client on
+# PATH, SDLCA_MAX_RUNS_PER_HOUR (a number), worlds.json (a JSON object; every world this account serves has a clone that is a git
+# checkout), the cursor and handled.ids (readable), the account's extensions (sdlca-ext check is NOT run: it runs their own checks), and
+# the listener unit (when systemctl is there). The exit status is 1 when any line says FAIL, 0 otherwise (warn does not fail).
+# usage: sdlca-doctor <account>
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
+# shellcheck source=../lib/boot.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/boot.sh"
+case "${1:-}" in -h | --help) usage_header "$0"; exit 0 ;; esac
+[ "$#" -eq 1 ] || die "usage: sdlca-doctor <account>   (try --help)"
+valid_account_name "$1" || die "invalid account name '$1'"
+NAME="$1"
+BAD=0
+ok() { printf 'ok    %s\n' "$*"; }
+warn() { printf 'warn  %s\n' "$*"; }
+fail() {
+  printf 'FAIL  %s\n' "$*"
+  BAD=1
+}
+
+ACC="$SDLCA_SPAWN_HOME/accounts/$NAME"
+if [ ! -f "$ACC/env" ]; then
+  fail "env file: $ACC/env is not there (create the account with sdlca-onboard or sdlca-token init)"
+  exit 1
+fi
+if [ -n "$(find "$ACC/env" -perm /022 2> /dev/null)" ]; then
+  fail "env file: writable by group or others (chmod 600 it)"
+  exit 1
+fi
+# The env file is read in a child shell, so nothing it sets leaks here, and only NAMES and facts leave the child (never a value).
+facts="$(
+  set +e
+  set -a
+  # shellcheck disable=SC1090,SC1091
+  . "$ACC/env" > /dev/null 2>&1 || {
+    echo "env-unreadable"
+    exit 0
+  }
+  for v in OWNER SPAWN_USERNAME SPAWN_TOKEN_FILE; do [ -n "${!v:-}" ] || echo "missing $v"; done
+  [ -z "${SPAWN_TOKEN_FILE:-}" ] || echo "tokenfile $SPAWN_TOKEN_FILE"
+  [ -n "${SDLCA_AGENT_CMD:-}" ] && echo "agentcmd ${SDLCA_AGENT_CMD%% *}" || echo "agentcmd-unset"
+  [ -z "${SDLCA_MAX_RUNS_PER_HOUR:-}" ] || case "$SDLCA_MAX_RUNS_PER_HOUR" in *[!0-9]*) echo "cap-bad" ;; esac
+  echo "owner ${OWNER:-}"
+)" || facts="env-unreadable"
+if [ "$facts" = env-unreadable ] || [[ "$facts" == *env-unreadable* ]]; then
+  fail "env file: it could not be read as shell"
+  exit 1
+fi
+missing=""
+tokenfile="" agent="" owner=""
+while read -r key rest; do
+  case "$key" in
+    missing) missing="$missing $rest" ;;
+    tokenfile) tokenfile="$rest" ;;
+    agentcmd) agent="$rest" ;;
+    agentcmd-unset) agent="" ;;
+    cap-bad) fail "SDLCA_MAX_RUNS_PER_HOUR is not a whole number (the run cap cannot be checked, and events are kept unhandled)" ;;
+    owner) owner="$rest" ;;
+  esac
+done <<< "$facts"
+if [ -n "$missing" ]; then fail "env file: not set:$missing"; else ok "env file: owner and username and token file are set (mode ok)"; fi
+
+if [ -z "$tokenfile" ]; then
+  :
+elif [ ! -r "$tokenfile" ]; then
+  fail "token file: $tokenfile is not readable"
+elif [ -n "$(find "$tokenfile" -perm /077 2> /dev/null)" ]; then
+  fail "token file: readable or writable by group or others (chmod 600 it)"
+else
+  ok "token file: readable, mode private"
+fi
+
+if [ -z "$agent" ]; then
+  fail "SDLCA_AGENT_CMD: not set, so no turn can run"
+elif command -v "$agent" > /dev/null 2>&1; then
+  ok "SDLCA_AGENT_CMD: program '${agent##*/}' is on PATH"
+else
+  fail "SDLCA_AGENT_CMD: program '$agent' is not on PATH"
+fi
+if command -v spawn > /dev/null 2>&1; then ok "spawn client: on PATH"; else warn "spawn client: not on PATH (clones over git still work; presence and looks need it)"; fi
+
+# worlds.json: valid, and every world this account serves has a clone that is a git checkout
+reg="$(python3 -I -B -c '
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import route
+home, owner, account = sys.argv[2], sys.argv[3], sys.argv[4]
+path = os.path.join(home, "worlds.json")
+try:
+    registry = route.read_registry(path)
+except route.DamagedRegistry:
+    print("damaged")
+    sys.exit(0)
+if not registry:
+    print("none")
+    sys.exit(0)
+n = 0
+for _, world in route.world_entries(registry):
+    if not route.serves(world, account, owner):
+        continue
+    n += 1
+    clone = world.get("clone_path")
+    if not isinstance(clone, str) or not os.path.exists(os.path.join(clone, ".git")):
+        print("noclone %s" % world.get("address", "?"))
+print("served %d" % n)
+' "$SDLCA_CODE_DIR/lib" "$SDLCA_SPAWN_HOME" "${owner:-$NAME}" "$NAME" 2> /dev/null)" || reg="error"
+case "$reg" in
+  damaged*) fail "worlds.json: damaged (not a JSON object); mend it or move it aside, then run sdlca-worlds --apply" ;;
+  none*) warn "worlds.json: no registry yet (run sdlca-worlds --apply); chats run in a scratch folder" ;;
+  error) fail "worlds.json: could not be checked" ;;
+  *)
+    while read -r key rest; do
+      case "$key" in
+        noclone) fail "world $rest: no git clone at its recorded path (run sdlca-worlds --apply)" ;;
+        served) if [ "$rest" -gt 0 ]; then ok "worlds.json: valid, $rest world(s) served"; else warn "worlds.json: valid, but this account serves no world"; fi ;;
+      esac
+    done <<< "$reg"
+    ;;
+esac
+
+for f in cursor handled.ids; do
+  if [ ! -e "$ACC/$f" ]; then
+    warn "$f: not there yet (created by the first event)"
+  elif [ ! -r "$ACC/$f" ]; then
+    fail "$f: not readable"
+  else
+    ok "$f: readable"
+  fi
+done
+
+if [ -s "$ACC/extensions" ]; then ok "extensions: $(grep -c . "$ACC/extensions") enabled (run sdlca-ext check $NAME to test them)"; else ok "extensions: none enabled"; fi
+
+if command -v systemctl > /dev/null 2>&1 && [[ "$NAME" != */* ]]; then
+  unit="$(systemctl --user is-active "sdlca-listener@$NAME.service" 2> /dev/null || true)"
+  case "$unit" in
+    active) ok "listener unit: active" ;;
+    "" | unknown) warn "listener unit: state unknown" ;;
+    *) fail "listener unit: $unit (start it with systemctl --user start sdlca-listener@$NAME)" ;;
+  esac
+fi
+# Start after a reboot: lingering and enablement, then (on WSL) the Windows-side fix, printed as text and never run.
+if command -v loginctl > /dev/null 2>&1; then
+  case "$(loginctl show-user "$(id -un)" --property=Linger --value 2> /dev/null || true)" in
+    no) warn "linger: off, so the listener does not start at boot until you log in (loginctl enable-linger \"\$USER\")" ;;
+    yes) ok "linger: on" ;;
+  esac
+fi
+if command -v systemctl > /dev/null 2>&1 && [[ "$NAME" != */* ]]; then
+  case "$(systemctl --user is-enabled "sdlca-listener@$NAME.service" 2> /dev/null || true)" in
+    disabled) warn "listener unit: not enabled, so it will not start at boot (systemctl --user enable sdlca-listener@$NAME)" ;;
+  esac
+fi
+if is_wsl; then
+  warn "WSL: this machine runs under WSL; the doctor cannot see Windows, so confirm a Windows task starts WSL at logon"
+  wsl_fix_text | sed 's/^/        /'
+fi
+exit "$BAD"

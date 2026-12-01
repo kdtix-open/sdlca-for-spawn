@@ -21,6 +21,19 @@ check "resumes from the cursor" grep -q -- '--since CURSOR123' "$SHIM_LOG"
 check "hands events to sdlca-on-chat for this account" grep -q "sdlca-on-chat' 'alice'" "$SHIM_LOG"
 teardown
 
+echo "an empty cursor file (a power cut) does not make the listener start from now"
+setup
+with_agent 'true'
+printf 'PREV456' > "$ACC/cursor.prev"; : > "$ACC/cursor"
+"$ROOT/bin/sdlca-listen" alice
+check "it resumes from cursor.prev" grep -q -- '--since PREV456' "$SHIM_LOG"
+check "and says so in listener.log" grep -q 'WARN the cursor file was empty; resuming from cursor.prev' "$ACC/listener.log"
+: > "$SHIM_LOG"; rm -f "$ACC/cursor.prev"
+"$ROOT/bin/sdlca-listen" alice
+check "with no cursor.prev it starts from now" bash -c "! grep -q -- '--since' '$SHIM_LOG'"
+check "and warns that messages may be lost" grep -q 'starting from now, so messages sent while the listener was down are lost' "$ACC/listener.log"
+teardown
+
 echo "chat text printed by the client is not written to the log"
 setup
 with_agent 'true'
