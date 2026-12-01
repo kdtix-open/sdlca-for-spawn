@@ -161,6 +161,8 @@ case "$COMMAND" in
   join\ [0-9]* | leave)
     THEN=""
     case "$COMMAND" in *\ then) THEN=1 COMMAND="${COMMAND% then}" ;; esac
+    NEAR=""
+    case "$COMMAND" in *\ near) NEAR=1 COMMAND="${COMMAND% near}" ;; esac # "/spawn near me": after the join, stand the body next to the sender
     if [[ "$ADDR" =~ ^@{1,2}[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
       # Nothing the client prints is kept: a join can print credentials. It runs in the account's scratch folder, never in a clone.
       ( cd "$RUN/scratch/$ACCOUNT" && timeout -k 5 20 spawn client leave --name sdlca-presence > /dev/null 2>&1 < /dev/null ) || true
@@ -169,6 +171,12 @@ case "$COMMAND" in
         log_line "PRESENCE left $ADDR (asked by $SENDER)"
       elif presence_join "$ADDR" "${COMMAND#join }"; then
         log_line "PRESENCE joined $ADDR for ${COMMAND#join } seconds (asked by $SENDER)${EYE_NOTE:+; $EYE_NOTE}"
+        if [ -n "$NEAR" ]; then
+          # The join leaves the body at the world's arrival point, which can be far from the person. lib/near.py reads their position from the
+          # client's player list and stands the body 1.5 m away. It prints one plain line and never what the client prints.
+          NEAR_NOTE="$( (cd "$RUN/scratch/$ACCOUNT" && timeout -k 5 240 python3 -I -B "$SDLCA_CODE_DIR/lib/near.py" place sdlca-presence "$SENDER" < /dev/null 2> /dev/null) || true)"
+          log_line "PRESENCE ${NEAR_NOTE:-near me: no answer}"
+        fi
       else
         log_line "WARN PRESENCE the join to $ADDR did not work"
       fi

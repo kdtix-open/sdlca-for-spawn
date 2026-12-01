@@ -39,6 +39,8 @@ Open it. Trust what the agent says about a look only after you have seen one. Th
 
 In the world's chat, as the owner, send the agent a message that is exactly `/spawn`. The kit does it itself: no agent turn and no model. The body joins the world the message came from and stays for `SDLCA_PRESENCE_TTL` seconds (3600 by default). `/spawn ttl 600` sets 600 seconds (10 to 14400), and `/leave` ends it. Later looks attach to this body and no longer wait for the world to load.
 
+A plain `/spawn` puts the body at the world's arrival point, which can be a hundred metres from the den, so you will not see it. **`/spawn near me`** joins and then stands the body 1.5 m from you: the kit reads your position from the client's own list of the players in the room (`spawn client players`), asks the client to stand the body's feet there, and reads the position back. It also takes a time (`/spawn ttl 600 near me`) and a request (`/spawn near me then look at the lamp`). If it cannot find you in the list, or finds two players with your name, it leaves the body at the arrival point and says why in the handler log (`PRESENCE near me: ...`); if a wall or the world's own script keeps moving the body, it tries the other three sides first. Tested against a stand-in client; the first real run is the maintainer's.
+
 ## Day n+1
 
 ### Aim and place
