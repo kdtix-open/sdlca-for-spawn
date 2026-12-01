@@ -7,4 +7,9 @@ Use this when a card asks you to proof a HUD plate (a Try Walk, a job board, any
 3. Run `sdlca-look <account> <@owner/world> /tmp/<card>-<n>.png --steps /tmp/<card>-<n>.steps` with a NEW picture name. The pictures are `/tmp/<card>-<n>-<step>.png`. Read the ones that matter with the Read tool. Exit status 6 means a step failed: report which.
 4. Check more than "it opens": the parts the card names are on screen, one safe click changes what it should, and the key closes it again. Use `expect-` steps for that, and pictures for what words cannot say.
 5. Never click the controls that seal, send back or pay a card (Good, Needs work, swap or add prover, assign, reopen, send). The tool refuses them by default and says so; do not look for another label that reaches the same button. If the owner has switched the latch off for a test card, say so in your report.
-6. Report as a look does: what you saw (SAW), what you could not tell, what you did not look at, and the step lines. Give a verdict through the card file only when you are the card's named prover: `sdlca-card ... proof good --media <link>` after `sdlca-asset` for the picture.
+6. Report as a look does: what you saw (SAW), what you could not tell, what you did not look at, and the step lines.
+
+## When you are the card's prover
+- Only when the card names you its prover (the board's prover row, and a note from the owner that says so). The card must be Awaiting Proof (`try`); the tool refuses anything else.
+- Give the verdict through the card file, never by pressing Good or Needs work on the board: `sdlca-card <account> <@owner/world> <n> proof good --note "..." --media <link> --push` (the picture from `sdlca-asset`), or `... proof needs-work --note "<what is wrong>" --push`. Good needs a picture, needs work needs a note.
+- The board applies a verdict once, so be sure before you push it. Good seals the card and pays the prover's share once.
