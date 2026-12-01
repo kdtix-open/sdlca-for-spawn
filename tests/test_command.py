@@ -29,15 +29,21 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(run("/spawn then"), "-")
         self.assertEqual(run("/leave then look"), "-")
         self.assertEqual(run("/spawn ttl 5 then look"), "-")
+        self.assertEqual(run("/spawn near me"), "join 3600 near")
+        self.assertEqual(run("@@a /Spawn NEAR me"), "join 3600 near")
+        self.assertEqual(run("/spawn ttl 600 near me"), "join 600 near")
+        self.assertEqual(run("/spawn near me then say hi"), "join 3600 near then")
+        self.assertEqual(run("/spawn ttl 600 near me then say hi"), "join 600 near then")
         self.assertEqual(run("/spawn", env={"SDLCA_PRESENCE_TTL": "900"}), "join 900")
         self.assertEqual(run("/spawn", env={"SDLCA_PRESENCE_TTL": "abc"}), "join 3600")
 
     def test_everything_else_goes_to_the_agent(self):
-        for text in ("/spawn now please", "please /spawn", "/spawn ttl", "/spawn ttl 5", "/spawn ttl 99999", "/spawn ttl -1", "/spawn ttl 6e2", "/leave now", "hello", ""):
+        for text in ("/spawn now please", "please /spawn", "/spawn ttl", "/spawn ttl 5", "/spawn ttl 99999", "/spawn ttl -1", "/spawn ttl 6e2", "/leave now", "hello", "", "/spawn near", "/spawn near me please", "/spawn near you", "/spawn ttl 5 near me", "/spawn ttl 600 near", "/spawn near me then", "/leave near me"):
             self.assertEqual(run(text), "-", text)
 
     def test_only_the_owner_can_give_one(self):
         self.assertEqual(run("/spawn", sender="@carol"), "-")
+        self.assertEqual(run("/spawn near me", sender="@carol"), "-")
         self.assertEqual(run("/spawn", sender="@@alice_helper"), "-")
         self.assertEqual(run("/spawn", env={"OWNER": ""}), "-")
         self.assertEqual(run("/spawn", kind="friend_request"), "-")
