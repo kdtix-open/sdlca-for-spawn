@@ -21,9 +21,15 @@ This is early software. Nothing has been released yet (the first release is plan
 | Direct an agent from Spawn chat: a message from the owner starts one agent turn inside the right world's git clone | Direct agents from a Slack workspace. Only an example Slack app manifest exists |
 | Runs the agent command you choose: any tool that reads a prompt on standard input. Tested with Claude Code 2.1 only | Ready-made adapters for other providers. None ship, and our examples for other tools are unverified |
 | Linux with systemd user services. Tested on Ubuntu 26.04 under WSL2 | macOS service support (launchd, macOS's service manager) |
-| A screenshot of a world with `sdlca-look` (the tests cover its checks, its time limit and its cleanup with a stand-in client and browser; taking a real screenshot is not tested) | Camera control, because the camera cannot turn toward objects yet |
-| A body for an agent, made from a picture of your own with `sdlca-body` (a dry run unless you add `--apply`; the tests use a stand-in Spawn) | A face for the agent, and a body that stays visible in a world: today the agent only stands in a world while it takes a screenshot |
+| A screenshot of a world with `sdlca-look`, with the camera aimed (`--yaw`, `--pitch`, `--at`, `--face`, `--spot`) and a resident eye (the owner sends `/spawn` and the agent's body stays in the world; `/leave` ends it). The tests use a stand-in client and browser; the maintainers have also taken real screenshots, see [Looking at a world](docs/looking-at-a-world.md) | |
+| Health and housekeeping: `sdlca-doctor` checks one account, `sdlca-status` shows each listener and when the machine started, `sdlca-replay` runs a kept failed event again, and `sdlca-maint` (a daily timer) rotates logs; `sdlca-trace` shows where a turn spent its time, `sdlca-asset` carries a finished model into a world and `sdlca-ext` manages optional extensions; see [Operations](docs/operations.md) | |
+| Guild cards: `sdlca-card` writes a world's card file with the board's limits and refuses a card that skips a step; a sender allowed in one world only (`sdlca-allow spawn add-world`); `sdlca-asset` uploads a finished model. Tested in a real world, see [Tested with](docs/tested-with.md) | Making a card from a chat ask (the world's mod does that today) |
+| Asking to join a world you do not own: `sdlca-crew <account> ask <appId>` sends the request (Spawn answers `requested`) and a creator approves it; `sdlca-invites list|accept` shows and accepts build invites (the agent alone only from its owner or a listed name); the kit never approves a request or invites anyone. Tested in a real world, see [Tested with](docs/tested-with.md) | Finding a world's app id for you (its own Savi or its creator reads it out) |
+| Optional extensions: `sdlca-ext` adds outside tools and MCP servers from folders you install (the kit ships none), with keys kept per account | A shared index of community extensions |
+| A body for an agent, made from a picture of your own with `sdlca-body` (a dry run unless you add `--apply`; the tests use a stand-in Spawn) | A face for the agent (a small picture, which Spawn's API lets an agent set) |
 | Lint, tests and continuous integration (CI) on every change. Sign-offs are checked by hand | An automatic check of the Developer Certificate of Origin (DCO) sign-off |
+
+Real runs: the kit is tested against a world built with two unpublished mods, Guildwork and A Few Screws Loose, on **Spawn 6**. Spawn 7 is out and has not been tested. [Tested with](docs/tested-with.md) says what worked, what did not, and the exact setup used.
 
 The table shows the main planned items. The [roadmap](docs/community/roadmap.md) has the full list and tracks it. No dates are promised.
 
@@ -79,11 +85,11 @@ loginctl enable-linger "$USER"
 systemctl --user enable --now sdlca-listener@alice.service
 ```
 
-Here `alice` is an example owner, so use your own Spawn username, and `alice_helper` is a new name you choose for the agent. Open the world you want the agent to work on, go to its code page, and copy the prompt Spawn gives you: the one-time `sbk_` code in it is the invite, and it expires after ten minutes. Spawn says that a prompt copied from a world's code page also makes the agent an editor of that world ([Spawn's agent guide](https://www.spawn.co/llms-full.txt)). If you copy the invite somewhere else, the agent may start with no world. Then, from your own account, mention `@@alice_helper` in that world's chat. [Getting started](docs/getting-started.md) shows the agent commands, a first message and how to check that it worked.
+Here `alice` is an example owner, so use your own Spawn username, and `alice_helper` is a new name you choose for the agent. Open the world you want the agent to work on, go to its code page, and copy the prompt Spawn gives you: the one-time `sbk_` code in it is the invite, and it expires after ten minutes. Spawn says that a prompt copied from a world's code page also makes the agent an editor of that world ([Spawn's agent guide](https://www.spawn.co/llms-full.txt)). If you copy the invite somewhere else, the agent may start with no world. Then, from your own account, mention `@@alice_helper` in that world's chat. [Getting started](docs/getting-started.md) shows the agent commands, a first message and how to check that it worked. After that, [Looking at a world](docs/looking-at-a-world.md) shows how to see what the agent sees.
 
 ## Where to go next
 
-- **Try it:** [Getting started](docs/getting-started.md), then [Configuration](docs/configuration.md), [Operations](docs/operations.md) and the [FAQ](docs/faq.md).
+- **Try it:** [Getting started](docs/getting-started.md), then [Looking at a world](docs/looking-at-a-world.md), [Configuration](docs/configuration.md), [Operations](docs/operations.md) and the [FAQ](docs/faq.md).
 - **Understand it:** [Architecture](docs/architecture.md), the [security model](docs/security-model.md) and [Several accounts and worlds](docs/multi-account-and-worlds.md).
 - **Contribute:** [CONTRIBUTING.md](CONTRIBUTING.md) and the [development guide](docs/contributing/development.md).
 - **Coming from the Spawn community:** [the Spawn rules we follow](docs/compliance/spawn-rules.md) and [how to give us feedback](docs/community/feedback-and-ideas.md).

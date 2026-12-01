@@ -21,6 +21,22 @@ api POST /api/agent/v1/x '{"mention":"@bob"}' > /dev/null 2>&1; check "an @ insi
 check "that body reached curl as text" grep -q 'BODY: {"mention":"@bob"}' "$SHIM_LOG"
 teardown
 
+echo "sdlca-api passes a failed request on: curl's status, nothing on stdout, a trace row"
+setup
+ACC="$ACC" SHIM_CURL_STATUS=500 api GET /api/agent/v1/me > "$TMP/out.txt" 2> "$TMP/err"; rc=$?
+check "an HTTP error status makes it exit 22 (--fail is on)" test "$rc" -eq 22
+check "  nothing is printed on stdout" test ! -s "$TMP/out.txt"
+check "  the trace row says rc=22" grep -q '"ev":"api.call".*"rc":22' "$ACC/trace.jsonl"
+check "  the method was GET" grep -q '^METHOD: GET' "$SHIM_LOG"
+ACC="$ACC" SHIM_CURL_EXIT=28 api GET /api/agent/v1/me > /dev/null 2>&1; rc=$?
+check "a curl timeout (28) is passed on" test "$rc" -eq 28
+check "  and traced" grep -q '"ev":"api.call".*"rc":28' "$ACC/trace.jsonl"
+SHIM_CURL_STATUS=404 api POST /api/agent/v1/x '{}' > /dev/null 2>&1; rc=$?
+check "a POST that gets a 404 also fails" test "$rc" -eq 22
+check "  and was sent with -X POST" grep -q '^METHOD: POST' "$SHIM_LOG"
+SHIM_CURL_STATUS=200 api GET /api/agent/v1/me > /dev/null 2>&1; check "a 200 is fine" test $? -eq 0
+teardown
+
 echo "curl ignores ~/.curlrc and does not expand [1-3] or {a,b} in a URL"
 setup
 api GET '/x[1-3]' > /dev/null 2>&1
@@ -50,6 +66,128 @@ for bad in 'sak_aaaaaaaaaaaaaaaaaaaa"b' 'sak_aaaaaaaaaaaaaaaaaaaa\b' 'sak_aaaaaa
   check "refused: $(printf '%q' "$bad")" test "$rc" -ne 0
   check "  no token file was stored" test ! -e "$SDLCA_SPAWN_HOME/accounts/bob/token"
 done
+teardown
+
+echo "an origin is a plain host name and port, and nothing a parser could read two ways"
+setup
+for origin in 'https://evil.example\.spawn.co' 'http://localhost:80\evil' 'https://a b' 'https://x.example?.spawn.co' 'http://localhost.evil.com' 'https://host:port' $'https://x.example\t.spawn.co'; do
+  SPAWN_ORIGIN="$origin" api GET /x > /dev/null 2>&1; rc=$?
+  check "api refuses the origin $(printf '%q' "$origin")" test "$rc" -ne 0
+done
+SPAWN_ORIGIN='https://www.spawn.co:443/' api GET /x > /dev/null 2>&1; check "a host with a port and a trailing slash is fine" test $? -eq 0
+teardown
+
+echo "spawn_curl pins no redirect, http and https only, and no proxy for plain http"
+setup
+SPAWN_ORIGIN=http://127.0.0.1:9 api GET /x > /dev/null 2>&1
+check "--max-redirs 0 is set" grep -q -- ' --max-redirs 0 ' "$SHIM_LOG"
+check "--proto limits the schemes" grep -q -- "--proto =https,http " "$SHIM_LOG"
+check "a plain-http URL never goes through a proxy" grep -q -- "--noproxy \* " "$SHIM_LOG"
+: > "$SHIM_LOG"
+api GET /x > /dev/null 2>&1
+check "an https URL keeps the environment's proxy settings" bash -c "! grep -q -- '--noproxy' '$SHIM_LOG'"
+teardown
+
+echo "sdlca-api never calls the door to Spawn's assistant"
+setup
+for target in /api/studio-chat /api/Studio-Chat/send /api/studio%2Dchat /api/studio%252dchat '/api/x/../studio-chat?a=1' /api/studio_chat; do
+  for method in GET POST; do
+    : > "$SHIM_LOG"
+    api "$method" "$target" > /dev/null 2> "$TMP/err"; rc=$?
+    check "refused: $method $target" test "$rc" -ne 0
+    check "  curl never started" bash -c "! grep -q '^ARGV' '$SHIM_LOG'"
+  done
+done
+api GET /api/agent/v1/me > /dev/null 2>&1; check "an ordinary path still works" test $? -eq 0
+teardown
+
+echo "inside an agent turn the tools act only as the turn's own account"
+setup
+mkdir -p "$SDLCA_SPAWN_HOME/accounts/bob"
+printf 'sak_other_token_value\n' > "$SDLCA_SPAWN_HOME/accounts/bob/token"
+printf 'OWNER=bob\nSPAWN_USERNAME=bob_helper\nSPAWN_TOKEN_FILE=%s/accounts/bob/token\n' "$SDLCA_SPAWN_HOME" > "$SDLCA_SPAWN_HOME/accounts/bob/env"
+chmod 600 "$SDLCA_SPAWN_HOME/accounts/bob/env" "$SDLCA_SPAWN_HOME/accounts/bob/token"
+turn() { SDLCA_TURN_ACCOUNT=alice SDLCA_TURN_TOKEN_FILE="$ACC/token" "$@"; }
+turn env SPAWN_TOKEN_FILE="$SDLCA_SPAWN_HOME/accounts/bob/token" "$ROOT/bin/sdlca-api" GET /x > /dev/null 2> "$TMP/err"; check "sdlca-api refuses another account's token" test $? -ne 0
+check "  and says why" grep -q "turn's own account token" "$TMP/err"
+turn env SPAWN_TOKEN_FILE="$ACC/token" "$ROOT/bin/sdlca-api" GET /x > /dev/null 2>&1; check "sdlca-api with the turn's own token works" test $? -eq 0
+turn "$ROOT/bin/sdlca-as" bob true > /dev/null 2>&1; check "sdlca-as refuses another account" test $? -ne 0
+turn "$ROOT/bin/sdlca-as" alice true > /dev/null 2>&1; check "sdlca-as allows the turn's own account" test $? -eq 0
+turn "$ROOT/bin/sdlca-friends" bob > /dev/null 2>&1; check "sdlca-friends refuses another account" test $? -ne 0
+turn "$ROOT/bin/sdlca-token" list > /dev/null 2>&1; check "sdlca-token is not available in a turn" test $? -ne 0
+turn "$ROOT/bin/sdlca-onboard" bob > /dev/null 2>&1; check "sdlca-onboard is not available in a turn" test $? -ne 0
+turn env SPAWN_TOKEN_FILE="$SDLCA_SPAWN_HOME/accounts/bob/token" python3 -I -B "$ROOT/bin/sdlca-say" dm @bob - <<< hi > /dev/null 2> "$TMP/err"; check "sdlca-say refuses another account's token" grep -q "turn's own account token" "$TMP/err"
+turn env SPAWN_TOKEN_FILE="$SDLCA_SPAWN_HOME/accounts/bob/token" SPAWN_USERNAME=bob_helper ACCOUNT=bob python3 -I -B "$ROOT/bin/sdlca-worlds" > /dev/null 2> "$TMP/err"; check "sdlca-worlds refuses another account's token" grep -q "turn's own account" "$TMP/err"
+teardown
+
+echo "sdlca-crew only asks, for a real app id, as the turn's own account"
+setup
+APP="123e4567-e89b-12d3-a456-426614174000"
+crew() { "$ROOT/bin/sdlca-crew" "$@"; }
+crew alice ask "$APP" > "$TMP/crew.out" 2> "$TMP/crew.err"; check "an ask for an app id works" test $? -eq 0
+check "  it POSTed to that game's crew/ask door" grep -q "api/games/$APP/crew/ask" "$SHIM_LOG"
+check "  with the POST method" grep -q '^METHOD: POST' "$SHIM_LOG"
+check "  and said what comes next" grep -q 'creator must approve' "$TMP/crew.out"
+check "  and never printed the token" bash -c "! grep -q 'sak_' '$TMP/crew.out' '$TMP/crew.err'"
+: > "$SHIM_LOG"
+crew alice ask "$APP" --dry-run > "$TMP/crew.out" 2>&1; check "--dry-run works" test $? -eq 0
+check "  and sent nothing" bash -c "! grep -q '^ARGV' '$SHIM_LOG'"
+for bad in "@lanthief/game-1" "123" "$APP/../x" "123e4567-e89b-12d3-a456-42661417400" "123e4567-e89b-12d3-a456-4266141740000" "../me"; do
+  : > "$SHIM_LOG"
+  crew alice ask "$bad" > /dev/null 2>&1; check "refused as an app id: $bad" test $? -ne 0
+  check "  nothing was sent" bash -c "! grep -q '^ARGV' '$SHIM_LOG'"
+done
+crew alice join "$APP" > /dev/null 2>&1; check "only the word ask is accepted" test $? -ne 0
+crew alice ask "$APP" --force > /dev/null 2>&1; check "an unknown option is refused" test $? -ne 0
+SHIM_CURL_STATUS=404 crew alice ask "$APP" > /dev/null 2>&1; check "a refusal from Spawn is a failure" test $? -ne 0
+mkdir -p "$SDLCA_SPAWN_HOME/accounts/bob"
+printf 'OWNER=bob\nSPAWN_USERNAME=bob_helper\nSPAWN_TOKEN_FILE=%s/accounts/bob/token\n' "$SDLCA_SPAWN_HOME" > "$SDLCA_SPAWN_HOME/accounts/bob/env"
+printf 'sak_other_token_value\n' > "$SDLCA_SPAWN_HOME/accounts/bob/token"
+chmod 600 "$SDLCA_SPAWN_HOME/accounts/bob/env" "$SDLCA_SPAWN_HOME/accounts/bob/token"
+SDLCA_TURN_ACCOUNT=alice SDLCA_TURN_TOKEN_FILE="$ACC/token" crew bob ask "$APP" > /dev/null 2>&1; check "inside a turn another account is refused" test $? -ne 0
+SDLCA_TURN_ACCOUNT=alice SDLCA_TURN_TOKEN_FILE="$ACC/token" crew alice ask "$APP" > /dev/null 2>&1; check "inside a turn the turn's own account works" test $? -eq 0
+teardown
+
+echo "sdlca-invites lists build invites and accepts only the invite it was told to, and an agent only from its owner"
+setup
+INV1="aaaaaaaa-1111-4222-8333-444444444444"
+INV2="bbbbbbbb-1111-4222-8333-444444444444"
+INV3="cccccccc-1111-4222-8333-444444444444"
+export SHIM_INVITES='{"invites":[{"id":"'$INV1'","appId":"11111111-1111-4111-8111-111111111111","appName":"Sample World","inviter":"stranger","expiresAt":"2030-01-01"},{"id":"'$INV2'","appId":"22222222-2222-4222-8222-222222222222","appName":"Den","inviter":"alice","expiresAt":null},{"id":"'$INV3'","appId":"33333333-3333-4333-8333-333333333333","appName":"Pal","inviter":"carol","expiresAt":null}]}'
+printf '{"slack":{"workspace":"","members":[]},"spawn":{"alice":["carol"]}}\n' > "$SDLCA_SPAWN_HOME/allowlist.json"
+inv() { "$ROOT/bin/sdlca-invites" "$@"; }
+tinv() { SDLCA_TURN_ACCOUNT=alice SDLCA_TURN_TOKEN_FILE="$ACC/token" "$ROOT/bin/sdlca-invites" "$@"; }
+inv alice list > "$TMP/inv.out" 2> "$TMP/inv.err"; check "list works" test $? -eq 0
+check "  it shows the invite id and the world" grep -q "$INV1.*Sample World" "$TMP/inv.out"
+check "  a stranger is marked not allowed" bash -c "grep '$INV1' '$TMP/inv.out' | grep -q 'stranger.*no\$'"
+check "  the owner is marked allowed" bash -c "grep '$INV2' '$TMP/inv.out' | grep -q 'alice.*yes\$'"
+check "  a name in the allowlist is marked allowed" bash -c "grep '$INV3' '$TMP/inv.out' | grep -q 'carol.*yes\$'"
+check "  no token in the output" bash -c "! grep -q 'sak_' '$TMP/inv.out' '$TMP/inv.err'"
+: > "$SHIM_LOG"
+inv alice accept "$INV1" > "$TMP/inv.out" 2>&1; check "a person can accept an invite from anyone it is shown" test $? -eq 0
+check "  it POSTed to that invite" grep -q "api/invites/$INV1/accept" "$SHIM_LOG"
+check "  and said the standing" grep -q 'standing=editor' "$TMP/inv.out"
+: > "$SHIM_LOG"
+tinv alice accept "$INV1" > "$TMP/inv.out" 2>&1; check "inside a turn a stranger's invite is refused" test $? -ne 0
+check "  nothing was accepted" bash -c "! grep -q '^METHOD: POST' '$SHIM_LOG'"
+check "  and it says a person must" grep -q 'a person must accept' "$TMP/inv.out"
+tinv alice accept "$INV2" > /dev/null 2>&1; check "inside a turn the owner's invite is accepted" test $? -eq 0
+tinv alice accept "$INV3" > /dev/null 2>&1; check "inside a turn an allowlisted name's invite is accepted" test $? -eq 0
+: > "$SHIM_LOG"
+inv alice accept "dddddddd-1111-4222-8333-444444444444" > /dev/null 2>&1; check "an id that is not pending is refused" test $? -ne 0
+check "  nothing was sent but the list read" bash -c "! grep -q '^METHOD: POST' '$SHIM_LOG'"
+for bad in "$INV1/../x" "123" "@x" "../me"; do
+  inv alice accept "$bad" > /dev/null 2>&1; check "refused as an invite id: $bad" test $? -ne 0
+done
+inv alice accept > /dev/null 2>&1; check "accept needs an id" test $? -ne 0
+inv alice list extra > /dev/null 2>&1; check "list takes nothing else" test $? -ne 0
+inv alice join "$INV1" > /dev/null 2>&1; check "only list and accept exist" test $? -ne 0
+mkdir -p "$SDLCA_SPAWN_HOME/accounts/bob"
+printf 'OWNER=bob\nSPAWN_USERNAME=bob_helper\nSPAWN_TOKEN_FILE=%s/accounts/bob/token\n' "$SDLCA_SPAWN_HOME" > "$SDLCA_SPAWN_HOME/accounts/bob/env"
+printf 'sak_other_token_value\n' > "$SDLCA_SPAWN_HOME/accounts/bob/token"
+chmod 600 "$SDLCA_SPAWN_HOME/accounts/bob/env" "$SDLCA_SPAWN_HOME/accounts/bob/token"
+tinv bob list > /dev/null 2>&1; check "inside a turn another account is refused" test $? -ne 0
+unset SHIM_INVITES
 teardown
 
 # --- sdlca-look -------------------------------------------------------------------------------------------------------------------
@@ -155,7 +293,7 @@ done
 : > "$SHIM_LOG"
 : > "$SHIM_LOG"
 look @alice/game-1 "$TMP/shot.png" > /dev/null 2>&1; check "with no wait given the screenshot waits 8 seconds" test $? -eq 0
-check "  as the screenshot tool is told" grep -Eq "^BUN: .*/shot\.png 8 - - look[0-9]+ - -\$" "$SHIM_LOG"
+check "  as the screenshot tool is told" grep -Eq "^BUN: .*/shot\.png 8 - - look[0-9]+ - - 0 0\$" "$SHIM_LOG"
 for wait in 18446744073709551617 00000000000000000008 99999; do
   : > "$SHIM_LOG"
   look @alice/game-1 "$TMP/shot.png" "$wait" > /dev/null 2>&1; rc=$?
@@ -165,7 +303,7 @@ done
 : > "$SHIM_LOG"
 look @alice/game-1 "$TMP/shot.png" 3 > "$TMP/stdout.txt" 2> "$TMP/stderr.txt"; check "a good call under /tmp works" test $? -eq 0
 check "  the client joined the world with software rendering" grep -q 'client join @alice/game-1 --render cpu' "$SHIM_LOG"
-check "  the screenshot tool got the page address, a file in a private folder of the look's own, and the wait" grep -Eq "^BUN: $KIT/lib/shot.mjs http://127.0.0.1:9222 ${TMPDIR:-/tmp}/sdlca-look\.[A-Za-z0-9]+/shot\.png 3 - - look[0-9]+ - -\$" "$SHIM_LOG"
+check "  the screenshot tool got the page address, a file in a private folder of the look's own, and the wait" grep -Eq "^BUN: $KIT/lib/shot.mjs http://127.0.0.1:9222 ${TMPDIR:-/tmp}/sdlca-look\.[A-Za-z0-9]+/shot\.png 3 - - look[0-9]+ - - 0 0\$" "$SHIM_LOG"
 check "  the picture it made is at the path that was asked for" grep -q 'stand-in picture' "$TMP/shot.png"
 check "  and the tool says where it is" test "$(cat "$TMP/stdout.txt")" = "saved $TMP/shot.png"
 check "  the client left again" grep -q 'client leave' "$SHIM_LOG"
@@ -474,7 +612,7 @@ check "control: and so does the stand-in bun" grep -q 'BUN: control.mjs' "$SHIM_
 : > "$SHIM_LOG"
 check_look alice
 check "with everything in place the report says so and exits 0" test "$rc" -eq 0
-check "  every line is ok" bash -c "! grep -q 'MISSING' '$TMP/stdout.txt' && grep -c '^  ok ' '$TMP/stdout.txt' | grep -qx 9"
+check "  every line is ok" bash -c "! grep -q 'MISSING' '$TMP/stdout.txt' && grep -c '^  ok ' '$TMP/stdout.txt' | grep -qx 10"
 check "  it says plainly that it cannot see the client's own browser, and what to do if a look fails at the join" bash -c "grep -q '^  note     the browser: the Spawn client starts its own' '$TMP/stdout.txt' && grep -q 'spawn client join <world> --render cpu' '$TMP/stdout.txt'"
 check "  and it names none of the client's private details (Spawn publishes none)" bash -c "! grep -q -E 'install-browser|SPAWN_CLIENT|spawnco-client|Chromium build' '$TMP/stdout.txt'"
 check "  it ends with a plain sentence" grep -q 'everything a look needs is in place' "$TMP/stdout.txt"
@@ -484,6 +622,7 @@ check "with no account the account line is skipped, and the rest is still checke
 check_look alice extra > /dev/null; check "more than one account is a usage error" test "$rc" -ne 0
 check "  and nothing is reported" bash -c "! grep -q 'what a look needs' '$TMP/stdout.txt'"
 "$ROOT/bin/sdlca-look" --help > "$TMP/stdout.txt" 2>&1; check "--help prints the usage and the options" bash -c "grep -q 'sdlca-look --check \[account\]' '$TMP/stdout.txt' && grep -q 'SDLCA_LOOK_TIMEOUT' '$TMP/stdout.txt'"
+check "--help shows the --check usage line right under the first usage line" bash -c "sed -n 3p '$TMP/stdout.txt' | grep -q -- 'sdlca-look --check \[account\]'"
 # one thing missing at a time: it is reported with its fix, the status is 1, and the rest is still checked
 missing() { # missing <description> <text of the MISSING line> <text of the fix>
   check "$1: exit 1" test "$rc" -eq 1
@@ -766,14 +905,13 @@ done
 teardown
 
 echo "sdlca-look aims the camera only when asked, and checks the aim"
-setup
-KIT="$ROOT"
+look_setup # the kit of its own with a stand-in playwright-core, so nothing needs to be installed
 : > "$SHIM_LOG"
 look @alice/game-1 "$TMP/aim.png" 2 --yaw 90 --pitch -10 > /dev/null 2>&1; check "an aimed look works" test $? -eq 0
-check "  the screenshot tool got the aim and the session name" grep -Eq "^BUN: .*/shot\.png 2 90 -10 look[0-9]+ - -\$" "$SHIM_LOG"
+check "  the screenshot tool got the aim and the session name" grep -Eq "^BUN: .*/shot\.png 2 90 -10 look[0-9]+ - - 0 0\$" "$SHIM_LOG"
 : > "$SHIM_LOG"
 look @alice/game-1 "$TMP/place.png" 2 --at 0.6,24,-1.5 --face 0.6,25.3,-0.4 > /dev/null 2>&1; check "a placed look works" test $? -eq 0
-check "  the screenshot tool got the position and the point to face" grep -Eq "^BUN: .*/shot\.png 2 - - look[0-9]+ 0\.6,24,-1\.5 0\.6,25\.3,-0\.4\$" "$SHIM_LOG"
+check "  the screenshot tool got the position and the point to face" grep -Eq "^BUN: .*/shot\.png 2 - - look[0-9]+ 0\.6,24,-1\.5 0\.6,25\.3,-0\.4 0 0\$" "$SHIM_LOG"
 for bad in "--at 1,2" "--at 1,2,3,4" "--at a,b,c" "--at 1,2,1e9" "--at 1,2,1000" "--at 1, 2,3" "--face 1;2;3" "--face ,,," "--at" "--at 1,2,3 --at" "--face 1,2,3 --face"; do
   : > "$SHIM_LOG"
   # shellcheck disable=SC2086
@@ -783,7 +921,7 @@ done
 : > "$SHIM_LOG"
 SDLCA_LOOK_RENDER=gpu SDLCA_LOOK_WIDTH=1280 SDLCA_LOOK_HEIGHT=720 look @alice/game-1 "$TMP/hd.png" 2 > /dev/null 2>&1; check "a look with a chosen renderer and frame size works" test $? -eq 0
 check "  the join got them" grep -q 'client join @alice/game-1 --render gpu --width 1280 --height 720 --name look' "$SHIM_LOG"
-for bad in "SDLCA_LOOK_RENDER=metal" "SDLCA_LOOK_WIDTH=100 SDLCA_LOOK_HEIGHT=720" "SDLCA_LOOK_WIDTH=99999 SDLCA_LOOK_HEIGHT=720" "SDLCA_LOOK_WIDTH=12x0 SDLCA_LOOK_HEIGHT=720" "SDLCA_LOOK_WIDTH=1280 SDLCA_LOOK_HEIGHT=5" "SDLCA_LOOK_HEIGHT=720"; do
+for bad in "SDLCA_LOOK_RENDER=metal" "SDLCA_LOOK_WIDTH=100 SDLCA_LOOK_HEIGHT=720" "SDLCA_LOOK_WIDTH=99999 SDLCA_LOOK_HEIGHT=720" "SDLCA_LOOK_WIDTH=12x0 SDLCA_LOOK_HEIGHT=720" "SDLCA_LOOK_WIDTH=1280 SDLCA_LOOK_HEIGHT=5" "SDLCA_LOOK_HEIGHT=720" "SDLCA_LOOK_WIDTH=1280"; do
   : > "$SHIM_LOG"
   # shellcheck disable=SC2086
   env $bad "$ROOT/bin/sdlca-look" alice @alice/game-1 "$TMP/hd2.png" 2 > /dev/null 2>&1; rc=$?
@@ -801,14 +939,22 @@ kill "$HOLDER" 2> /dev/null; wait "$HOLDER" 2> /dev/null
 : > "$SHIM_LOG"
 look @alice/game-1 "$TMP/lock2.png" 1 > /dev/null 2>&1; check "a lock whose owner is gone is taken over" test $? -eq 0
 check "  and a finished look removes its lock" test ! -e "$ACC/look.lock"
+echo "  a lock left from before a reboot, whose pid number is now another live process, is taken over"
+sleep 30 & HOLDER=$!
+mkdir "$ACC/look.lock"; printf '%s 1\n' "$HOLDER" > "$ACC/look.lock/pid"
+: > "$SHIM_LOG"
+SDLCA_LOOK_TIMEOUT=30 look @alice/game-1 "$TMP/lock3.png" 1 > /dev/null 2>&1; rc=$?
+kill "$HOLDER" 2> /dev/null; wait "$HOLDER" 2> /dev/null
+check "a live pid with another start time is not the owner" test $rc -eq 0
+check "  and the look ran" grep -q 'client join' "$SHIM_LOG"
 echo "  --spot takes the stand point and the face point from a card file"
 printf '%s' '{"status":"doing","spots":[{"x":1,"y":24,"z":2,"n":"no face here"},{"x":0.8,"y":24,"z":-1.6,"face":{"x":0.6,"y":25.3,"z":-0.36},"n":"box"}]}' > "$TMP/card.json"
 : > "$SHIM_LOG"
 look @alice/game-1 "$TMP/spot.png" 2 --spot "$TMP/card.json" > /dev/null 2>&1; check "a look from a card's spot works" test $? -eq 0
-check "  the first spot with a face gave both points" grep -Eq "^BUN: .*/shot\.png 2 - - look[0-9]+ 0\.800,24\.000,-1\.600 0\.600,25\.300,-0\.360\$" "$SHIM_LOG"
+check "  the first spot with a face gave both points" grep -Eq "^BUN: .*/shot\.png 2 - - look[0-9]+ 0\.800,24\.000,-1\.600 0\.600,25\.300,-0\.360 0 0\$" "$SHIM_LOG"
 printf '%s' '{"x":0.8,"y":24,"z":-1.6,"face":{"x":0.6,"y":25.3,"z":-0.36}}' > "$TMP/one.json"
 look @alice/game-1 "$TMP/spot2.png" 2 --spot "$TMP/one.json" > /dev/null 2>&1; check "  a single spot on its own works too" test $? -eq 0
-# The file that a Try Walk pin wrote in @lanthief/game-1 on 2026-11-22 (guild-cards/32.spot.json), as it was, extra keys and all.
+# The file that a Try Walk pin wrote in a world of the owner's on 2026-11-22 (guild-cards/32.spot.json), as it was, extra keys and all.
 cat > "$TMP/pin.json" << 'JSON'
 {
   "card": 32,
@@ -818,12 +964,28 @@ cat > "$TMP/pin.json" << 'JSON'
   "face": { "x": 0.59, "y": 25.46, "z": -0.35 },
   "target": "home-root/sdlca-box",
   "look": "the blue box fills the middle of the frame, the brass plate at its centre about 1 m away",
-  "by": "lanthief (pin), Savi (file)"
+  "by": "alice (pin), Savi (file)"
 }
 JSON
 : > "$SHIM_LOG"
 look @alice/game-1 "$TMP/pin.png" 2 --spot "$TMP/pin.json" > /dev/null 2>&1; check "  a real pin file from the world works as it is" test $? -eq 0
-check "    and gave the feet and the face point" grep -Eq "^BUN: .*/shot\.png 2 - - look[0-9]+ 0\.500,24\.000,-1\.300 0\.590,25\.460,-0\.350\$" "$SHIM_LOG"
+check "    and gave the feet and the face point" grep -Eq "^BUN: .*/shot\.png 2 - - look[0-9]+ 0\.500,24\.000,-1\.300 0\.590,25\.460,-0\.350 0 0\$" "$SHIM_LOG"
+# A crosshair pin (a world of the owner's, 2026-11-29, card #53): stand is the feet, x/y/z is the aimed point, there is no face key.
+cat > "$TMP/crosshair.json" << 'JSON'
+{ "card": 53, "name": "the bottom second shelf", "kind": "crosshair", "x": -2.86, "y": 24.85, "z": 0.57,
+  "stand": { "x": -2, "y": 24.02, "z": 0.97 }, "eye": { "x": -2, "y": 25.62, "z": 0.97 }, "look": { "yaw": 65.3, "pitch": -40.9 },
+  "target": "home-root/furniture-shelf-0", "aimAt": { "x": -2.86, "y": 24.85, "z": 0.57 } }
+JSON
+: > "$SHIM_LOG"
+look @alice/game-1 "$TMP/cross.png" 2 --spot "$TMP/crosshair.json" > /dev/null 2>&1; check "  a crosshair pin (stand, aimAt, no face) works" test $? -eq 0
+check "    and gave the stand point as feet and the aimed point as the face" grep -Eq "^BUN: .*/shot\.png 2 - - look[0-9]+ -2\.000,24\.020,0\.970 -2\.860,24\.850,0\.570 0 0\$" "$SHIM_LOG"
+printf '%s' '{"kind":"crosshair","x":-2.86,"y":24.85,"z":0.57,"stand":{"x":-2,"y":24.02,"z":0.97}}' > "$TMP/cross2.json"
+: > "$SHIM_LOG"
+look @alice/game-1 "$TMP/cross2.png" 2 --spot "$TMP/cross2.json" > /dev/null 2>&1; check "  a crosshair pin with only x,y,z and stand works" test $? -eq 0
+printf '%s' '{"kind":"stand","x":-2.86,"y":24.85,"z":0.57,"stand":{"x":-2,"y":24.02,"z":0.97}}' > "$TMP/cross3.json"
+: > "$SHIM_LOG"
+look @alice/game-1 "$TMP/cross3.png" 2 --spot "$TMP/cross3.json" > /dev/null 2>&1; rc=$?
+check "  a stand pin with no face and no aimed point is refused" bash -c "test $rc -ne 0 && ! grep -q 'client join' '$SHIM_LOG'"
 printf '%s' '{"spots":[{"x":1,"y":24,"z":2}]}' > "$TMP/noface.json"
 printf '%s' '{"spots":[{"x":1e9,"y":24,"z":2,"face":{"x":0,"y":0,"z":0}}]}' > "$TMP/huge.json"
 printf '%s' '{"spots":[{"x":"1","y":24,"z":2,"face":{"x":0,"y":0,"z":0}}]}' > "$TMP/text.json"
@@ -861,15 +1023,91 @@ write_eye @alice/game-1 600 "$EYE_PORT"
 look @alice/game-1 "$TMP/eye1.png" 60 > /dev/null 2>&1; check "a look with a resident body works" test $? -eq 0
 check "  it did not join" bash -c "! grep -q 'client join' '$SHIM_LOG'"
 check "  it did not make the resident body leave" bash -c "! grep -q 'client leave' '$SHIM_LOG'"
-check "  the screenshot tool was told the resident page and body, and a short wait (the world is already drawn)" grep -Eq "^BUN: .*/shot\.png 2 - - sdlca-presence - -\$" "$SHIM_LOG"
+check "  the screenshot tool was told the resident page and body, and a short wait (the world is already drawn)" grep -Eq "^BUN: .*/shot\.png 2 - - sdlca-presence - - 0 0\$" "$SHIM_LOG"
 check "  the record is still there" test -e "$ACC/eye.json"
-for case in "expired:@alice/game-1:10:$EYE_PORT" "another world:@alice/game-2:600:$EYE_PORT" "nothing listening:@alice/game-1:600:1"; do
-  IFS=: read -r label world secs port <<< "$case"
+for case in "expired:@alice/game-1:10:$EYE_PORT:expiring" "another world:@alice/game-2:600:$EYE_PORT:world" "nothing listening:@alice/game-1:600:1:no_answer"; do
+  IFS=: read -r label world secs port reason <<< "$case"
   write_eye "$world" "$secs" "$port"
   : > "$SHIM_LOG"
+  rm -f "$ACC/trace.jsonl"
   look @alice/game-1 "$TMP/eye2-${label// /-}.png" 2 > /dev/null 2>&1
   check "a resident body that is $label is not used: the look joins cold" grep -q 'client join @alice/game-1' "$SHIM_LOG"
+  check "  the trace says why (reason=$reason)" grep -q "\"ev\":\"look.attach_failed\".*\"reason\":\"$reason\"" "$ACC/trace.jsonl"
+  check "  and the join's own time is traced" grep -q '"ev":"look.join"' "$ACC/trace.jsonl"
 done
+# a stale record is deleted, a record that is merely for another world is not (RELIABILITY-13)
+write_eye @alice/game-1 -30 "$EYE_PORT"
+look @alice/game-1 "$TMP/eye-stale1.png" 2 > /dev/null 2>&1
+check "a record whose time is over is deleted by the look that finds it" test ! -e "$ACC/eye.json"
+write_eye @alice/game-1 600 1
+look @alice/game-1 "$TMP/eye-stale2.png" 2 > /dev/null 2>&1
+check "a record whose page does not answer is deleted" test ! -e "$ACC/eye.json"
+write_eye @alice/game-2 600 "$EYE_PORT"
+look @alice/game-1 "$TMP/eye-stale3.png" 2 > /dev/null 2>&1
+check "a record for another world is left alone" test -e "$ACC/eye.json"
+# the eye must be made the way the look asks (LOOK-01), outlast the look (LOOK-06) and survive a lost page
+write_eye_sized() { # write_eye_sized <render> <width> <height>
+  python3 -I -B -c 'import json, sys, time; json.dump({"name": "sdlca-presence", "cdp": "http://127.0.0.1:" + sys.argv[1], "world": "@alice/game-1", "expires": time.time() + 600, "ttl": 3600, "render": sys.argv[2], "width": int(sys.argv[3]), "height": int(sys.argv[4])}, open(sys.argv[5], "w"))' "$EYE_PORT" "$1" "$2" "$3" "$ACC/eye.json"
+  chmod 600 "$ACC/eye.json"
+}
+write_eye_sized cpu 1280 720
+: > "$SHIM_LOG"
+SDLCA_LOOK_WIDTH=1280 SDLCA_LOOK_HEIGHT=720 look @alice/game-1 "$TMP/eye8.png" 2 > /dev/null 2>&1
+check "a look that asks for the size the eye was made with attaches to it" bash -c "! grep -q 'client join' '$SHIM_LOG'"
+: > "$SHIM_LOG"
+SDLCA_LOOK_WIDTH=1920 SDLCA_LOOK_HEIGHT=1080 look @alice/game-1 "$TMP/eye9.png" 2 > /dev/null 2> "$TMP/eye9.err"
+check "a look that asks for another size joins cold, with the size (and says why)" bash -c "grep -q 'client join @alice/game-1 --render cpu --width 1920 --height 1080' '$SHIM_LOG' && grep -q 'not made with the render or size' '$TMP/eye9.err'"
+: > "$SHIM_LOG"
+SDLCA_LOOK_RENDER=gpu look @alice/game-1 "$TMP/eye10.png" 2 > /dev/null 2>&1
+check "a gpu look is not given a software eye: it joins cold" grep -q 'client join @alice/game-1 --render gpu' "$SHIM_LOG"
+write_eye @alice/game-1 600 "$EYE_PORT"
+: > "$SHIM_LOG"
+SDLCA_LOOK_WIDTH=1280 SDLCA_LOOK_HEIGHT=720 look @alice/game-1 "$TMP/eye11.png" 2 > /dev/null 2>&1
+check "an old record with no size does not serve a look that asks for one" grep -q 'client join @alice/game-1' "$SHIM_LOG"
+write_eye @alice/game-1 100 "$EYE_PORT"
+: > "$SHIM_LOG"
+SDLCA_LOOK_TIMEOUT=240 look @alice/game-1 "$TMP/eye12.png" 2 > /dev/null 2>&1
+check "an eye with less time left than a look can need (150 s) is not used" grep -q 'client join @alice/game-1' "$SHIM_LOG"
+write_eye @alice/game-1 600 "$EYE_PORT"
+rm -f "$SHIM_OUT/bun.calls"
+: > "$SHIM_LOG"
+SHIM_BUN_UNREACHABLE=1 look @alice/game-1 "$TMP/eye13.png" 2 > /dev/null 2> "$TMP/eye13.err"; rc=$?
+check "a resident page that is gone mid-look: the look joins cold once and still makes the picture" bash -c "test $rc -eq 0 && test -s '$TMP/eye13.png' && grep -q 'client join @alice/game-1' '$SHIM_LOG' && grep -q 'joining the world cold instead' '$TMP/eye13.err'"
+check "  the trace says the attach was lost" grep -q '"ev":"look.attach_lost"' "$ACC/trace.jsonl"
+write_eye @alice/game-1 600 "$EYE_PORT"
+rm -f "$SHIM_OUT/bun.calls"
+: > "$SHIM_LOG"
+SHIM_BUN_BUSY=1 SHIM_BUN_SIZES="40000" SDLCA_LOOK_SETTLE=1 SDLCA_LOOK_POLL=1 look @alice/game-1 "$TMP/eye14.png" 2 --at 0,24,0 --face 0,25,-3 --stand-off 1.5 > /dev/null 2>&1
+check "the stand-off is passed to the screenshot tool, and a second attempt is marked as a retry" bash -c "grep -Eq '^BUN: .*shot\\.mjs .* 0,24,0 0,25,-3 1\\.5 0\$' '$SHIM_LOG' && grep -Eq '^BUN: .*shot\\.mjs .* 0,24,0 0,25,-3 1\\.5 1\$' '$SHIM_LOG'"
+for bad in "--stand-off" "--stand-off x" "--stand-off 12" "--stand-off -1"; do
+  : > "$SHIM_LOG"
+  # shellcheck disable=SC2086
+  look @alice/game-1 "$TMP/so.png" --at 0,24,0 --face 0,25,-3 $bad > /dev/null 2>&1; rc=$?
+  check "an odd stand-off ($bad) is refused before anything joins" bash -c "test $rc -ne 0 && ! grep -q 'client join' '$SHIM_LOG'"
+done
+# the caps are built from named parts (LOOK-04): a plain look gets the whole screenshot limit, placing and aiming add to it
+rm -f "$ACC/eye.json" "$ACC/trace.jsonl"
+look @alice/game-1 "$TMP/cap1.png" 2 > /dev/null 2>&1
+look @alice/game-1 "$TMP/cap2.png" 2 --at 0,24,0 > /dev/null 2>&1
+look @alice/game-1 "$TMP/cap3.png" 2 --at 0,24,0 --face 0,25,-3 > /dev/null 2>&1
+check "a plain look's attempt may run as long as the screenshot limit (75 s) plus the wait" grep -q '"ev":"look.shot".*"cap":87' "$ACC/trace.jsonl"
+check "  every attempt says whether its picture was blank (blank=0 or 1), so sdlca-trace does not guess from the size" grep -Eq '"ev":"look.shot".*"blank":[01]' "$ACC/trace.jsonl"
+check "  placing adds 45 s" grep -q '"ev":"look.shot".*"cap":132' "$ACC/trace.jsonl"
+check "  and aiming adds 45 s more" grep -q '"ev":"look.shot".*"cap":177' "$ACC/trace.jsonl"
+write_eye @alice/game-1 600 "$EYE_PORT"
+SDLCA_CODE_DIR="$KIT" "$ROOT/bin/sdlca-look" --check alice > "$TMP/chk.txt" 2>&1 || true
+check "--check says what the eye record holds, without probing the page" grep -q 'a resident eye is recorded (@alice/game-1, cpu' "$TMP/chk.txt"
+check "  and the render and size" grep -q 'ok       the render and frame size (cpu' "$TMP/chk.txt"
+SDLCA_LOOK_WIDTH=100 SDLCA_LOOK_HEIGHT=720 SDLCA_CODE_DIR="$KIT" "$ROOT/bin/sdlca-look" --check alice > "$TMP/chk2.txt" 2>&1; rc=$?
+check "--check refuses a frame size out of range" bash -c "test $rc -eq 1 && grep -q 'MISSING  a usable frame size' '$TMP/chk2.txt'"
+write_eye @alice/game-1 600 "$EYE_PORT"
+rm -f "$SHIM_OUT/bun.calls"
+: > "$SHIM_LOG"
+SHIM_BUN_BUSY=1 SHIM_BUN_SIZES="40000" SDLCA_LOOK_SETTLE=1 SDLCA_LOOK_POLL=1 look @alice/game-1 "$TMP/eye6.png" 2 > /dev/null 2>&1; check "a resident look that had one slow attempt takes no extra settling picture" test "$(grep -c '^BUN: .*shot.mjs' "$SHIM_LOG")" -eq 2
+rm -f "$ACC/eye.json"
+rm -f "$SHIM_OUT/bun.calls"
+: > "$SHIM_LOG"
+SHIM_BUN_BUSY=1 SHIM_BUN_SIZES="40000 45000" SDLCA_LOOK_SETTLE=1 SDLCA_LOOK_POLL=1 look @alice/game-1 "$TMP/eye7.png" 2 > /dev/null 2>&1; check "  (a cold look still settles, as before: three attempts)" test "$(grep -c '^BUN: .*shot.mjs' "$SHIM_LOG")" -eq 3
 write_eye @alice/game-1 600 "$EYE_PORT"
 : > "$SHIM_LOG"
 SDLCA_LOOK_RESIDENT=0 look @alice/game-1 "$TMP/eye3.png" 2 > /dev/null 2>&1

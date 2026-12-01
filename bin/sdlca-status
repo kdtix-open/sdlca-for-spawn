@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Show whether each account's listener looks healthy, from files and the service manager only. It calls no network, reads no token and
+# changes nothing. One line per account: the listener unit's state (when systemctl is there), how long ago the cursor moved, how long ago
+# handler.log and listener.log were written, whether a resident eye is recorded and still current, and how much disk the account's
+# folder uses. Then one line for the saved events in run/failed (shared by all accounts).
+# An idle account has old files and a healthy listener, and a listener whose stream hung looks the same: the ages are hints, not a verdict.
+# A listener that is "inactive" or "failed" is a sure sign. The exit status is 1 when a unit is inactive or failed, 0 otherwise.
+# It first prints when this machine (or WSL instance) started, from /proc/uptime, and per account when the listener unit last became
+# active: after a power cut the listener start should be after the machine start. On WSL it adds a hint to run sdlca-doctor.
+# usage: sdlca-status [<account>...]      (no argument: every account under accounts/)
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
+# shellcheck source=../lib/boot.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/boot.sh"
+case "${1:-}" in -h | --help) usage_header "$0"; exit 0 ;; esac
+ACCOUNTS=("$@")
+if [ "${#ACCOUNTS[@]}" -eq 0 ]; then
+  for env in "$SDLCA_SPAWN_HOME"/accounts/*/env "$SDLCA_SPAWN_HOME"/accounts/*/*/env; do
+    [ -f "$env" ] || continue
+    name="${env#"$SDLCA_SPAWN_HOME"/accounts/}"
+    ACCOUNTS+=("${name%/env}")
+  done
+fi
+for a in ${ACCOUNTS[@]+"${ACCOUNTS[@]}"}; do
+  valid_account_name "$a" || die "invalid account name '$a'"
+done
+
+# age <file>: whole minutes since the file was written, or "none"
+age() {
+  local t now
+  t="$(stat -c %Y "$1" 2> /dev/null)" || {
+    printf none
+    return 0
+  }
+  now="$(date +%s)"
+  printf '%sm' $(((now - t) / 60))
+}
+
+BAD=0
+b="$(boot_epoch)"
+if [ -n "$b" ]; then
+  printf 'this machine%s started %s\n' "$(if is_wsl; then printf ' (WSL instance)'; fi)" "$(fmt_epoch "$b")"
+else
+  printf 'this machine: start time unknown\n'
+fi
+if is_wsl; then echo "WSL: if listeners are down after a Windows reboot, run sdlca-doctor <account> for the Windows-side fix"; fi
+for a in ${ACCOUNTS[@]+"${ACCOUNTS[@]}"}; do
+  acc="$SDLCA_SPAWN_HOME/accounts/$a"
+  unit=n/a
+  if command -v systemctl > /dev/null 2>&1 && [[ "$a" != */* ]]; then
+    unit="$(systemctl --user is-active "sdlca-listener@$a.service" 2> /dev/null || true)"
+    [ -n "$unit" ] || unit=unknown
+  fi
+  case "$unit" in inactive | failed) BAD=1 ;; esac
+  eye=none
+  if [ -f "$acc/eye.json" ]; then
+    eye="$(python3 -I -B -c 'import json, sys, time
+try:
+    print("recorded" if float(json.load(open(sys.argv[1]))["expires"]) > time.time() else "expired")
+except (OSError, ValueError, KeyError, TypeError):
+    print("damaged")' "$acc/eye.json" 2> /dev/null || echo damaged)"
+  fi
+  cursor="$(age "$acc/cursor")"
+  [ -s "$acc/cursor" ] || [ "$cursor" = none ] || cursor="EMPTY ($cursor)" # an empty cursor means "start from now" (docs/operations.md)
+  disk="$(du -sk "$acc" 2> /dev/null | cut -f1 || true)"
+  since="$(listener_started "$a")"
+  printf '%s: unit=%s%s cursor=%s handler.log=%s listener.log=%s eye=%s disk=%sKB\n' "$a" "$unit" "${since:+ (since $since)}" "$cursor" "$(age "$acc/handler.log")" "$(age "$acc/listener.log")" "$eye" "${disk:-?}"
+done
+failed="$SDLCA_SPAWN_HOME/run/failed"
+n=0
+[ ! -d "$failed" ] || n="$(find "$failed" -maxdepth 1 -type f -name '*.json' 2> /dev/null | wc -l | tr -d ' ')"
+printf 'saved events in run/failed: %s (list them with sdlca-replay <account> --list)\n' "$n"
+exit "$BAD"

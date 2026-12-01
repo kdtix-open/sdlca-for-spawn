@@ -15,6 +15,7 @@
 set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
+refuse_in_turn "sdlca-onboard"
 
 OWNER="" INVITE="" USERNAME="" DISPLAY_NAME="" TOKEN_FILE=""
 while [ "$#" -gt 0 ]; do

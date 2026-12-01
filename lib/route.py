@@ -33,7 +33,11 @@ import os
 import re
 import sys
 
-HANDLE = re.compile(r"@{1,2}[A-Za-z0-9_.-]{1,64}")  # used with fullmatch: "$" would also accept a trailing newline
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import addr  # noqa: E402
+from home import spawn_home  # noqa: E402
+
+HANDLE = addr.HANDLE  # used with fullmatch: "$" would also accept a trailing newline
 SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
 
 
@@ -63,7 +67,9 @@ def normalize_extra(entry):
     return handle if HANDLE.fullmatch(handle) else ""
 
 
-def decide(event, owner, agent, extra_senders):
+def decide(event, owner, agent, extra_senders, world_senders=None):
+    """allow or deny:<reason>. world_senders are extra senders allowed ONLY for the world this event came from (the caller passes the
+    entry of allowlist.json "spawn_worlds" for that world, and nothing when the event is in no world the account serves)."""
     sender = sender_of(event)
     if not sender:
         return "deny:unknown-sender"
@@ -72,6 +78,8 @@ def decide(event, owner, agent, extra_senders):
     allowed = {"@" + owner.lower()}
     if isinstance(extra_senders, list):
         allowed |= {h for h in (normalize_extra(e) for e in extra_senders) if h}
+    if isinstance(world_senders, list):
+        allowed |= {h for h in (normalize_extra(e) for e in world_senders) if h}
     return "allow" if sender in allowed else "deny:not-allowed"
 
 
@@ -209,7 +217,7 @@ def serves_main(args):
     """The --serves command (see the top of this file). Every way of not answering "yes" prints nothing on standard output."""
     owner = os.environ.get("OWNER", "")
     account = os.environ.get("ACCOUNT") or owner
-    home = os.environ.get("SDLCA_SPAWN_HOME") or os.path.expanduser("~/.sdlca/spawn")
+    home = spawn_home()
     if len(args) != 2 or args[0] != "--serves" or not owner or not account:
         print("usage: route.py --serves <address>   (environment: OWNER, ACCOUNT, SDLCA_SPAWN_HOME)", file=sys.stderr)
         return 2
@@ -240,17 +248,25 @@ def main():
     owner = os.environ["OWNER"]
     account = os.environ.get("ACCOUNT") or owner
     agent = os.environ.get("SPAWN_USERNAME", "")
-    home = os.environ.get("SDLCA_SPAWN_HOME") or os.path.expanduser("~/.sdlca/spawn")
+    home = spawn_home()
     allow = load_json(os.path.join(home, "allowlist.json"), {})
     spawn_section = allow.get("spawn") if isinstance(allow.get("spawn"), dict) else {}
-    registry = load_json(os.path.join(home, "worlds.json"), {})
+    damaged = False
+    try:
+        registry = read_registry(os.path.join(home, "worlds.json"))
+    except DamagedRegistry:  # not "no worlds": the handler keeps the event instead of running it in the wrong folder
+        registry, damaged = {}, True
     world = find_world(event, owner, registry, account)
     event_id = str(event.get("id") or "")
+    worlds_section = allow.get("spawn_worlds") if isinstance(allow.get("spawn_worlds"), dict) else {}
+    # A sender listed for one world is allowed only in an event that came from that world and that this account serves.
+    world_senders = worlds_section.get(str(world.get("address", "")).lower()) if world else None
+    decision = decide(event, owner, agent, spawn_section.get(owner), world_senders) if event.get("kind") == "chat_mention" else "n/a"
     fields = [
         event.get("kind") or "-",
         event.get("cursor", "") or "-",
         event_id if SAFE_ID.fullmatch(event_id) else "-",
-        decide(event, owner, agent, spawn_section.get(owner)) if event.get("kind") == "chat_mention" else "n/a",
+        "error:registry-damaged" if damaged and event.get("kind") == "chat_mention" and decision == "allow" else decision,
         sender_of(event) or "-",
         world.get("address", "-") if world else "-",
         (world.get("clone_path") if world else "") or os.path.join(home, "run", "scratch", account),

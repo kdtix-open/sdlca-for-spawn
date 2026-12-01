@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Daily housekeeping for every account, normally run by the sdlca-maint.timer user timer (scripts/install.sh renders it). It never
+# posts anything, never calls Spawn and never touches a token. It does five things:
+#   - rotates handler.log and listener.log when one is larger than SDLCA_LOG_MAX_KB (default 4096), keeping SDLCA_LOG_KEEP old copies
+#     (default 3: .1 is the newest). It copies and then empties the log, so a client that holds listener.log open keeps writing to it.
+#   - deletes saved events in run/failed that are older than the longest SDLCA_FAILED_KEEP_DAYS of any account (the folder is shared by
+#     all accounts; an account that keeps them for ever, with 0, keeps them all). Default 30.
+#   - removes leftovers that a power cut can leave: .cursor.* and .state.* temporary files (older than a day), eye.json.tmp (older than
+#     an hour), temporary and empty files in run/failed, and look.lock folders whose owner is gone and that are older than ten minutes.
+#   - removes an eye.json whose time is over.
+#   - prints one line per account: the unit's state (when systemctl is there), the age of the cursor and of the logs, and how many saved
+#     events wait (see also sdlca-status).
+# usage: sdlca-maint [--dry-run]
+#   --dry-run   say what would be done and change nothing
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
+refuse_in_turn "sdlca-maint"
+DRY=0
+case "${1:-}" in
+  "") ;;
+  --dry-run) DRY=1 ;;
+  -h | --help) usage_header "$0"; exit 0 ;;
+  *) die "usage: sdlca-maint [--dry-run]" ;;
+esac
+[ "$#" -le 1 ] || die "usage: sdlca-maint [--dry-run]"
+
+say() { printf '%s\n' "$*"; }
+act() { # act <description> <command...>: do it, or say that it would be done
+  local d="$1"
+  shift
+  if [ "$DRY" -eq 1 ]; then say "would: $d"; else "$@" 2> /dev/null || true; say "did: $d"; fi
+}
+whole() { [[ "${1:-}" =~ ^[0-9]+$ ]]; }
+
+# rotate_log <file> <max-kb> <keep>
+rotate_log() {
+  local f="$1" max="$2" keep="$3" size
+  [ -f "$f" ] || return 0
+  size="$(stat -c %s "$f" 2> /dev/null || echo 0)"
+  [ "$size" -gt $((max * 1024)) ] || return 0
+  act "rotate $f ($size bytes)" rotate_now "$f" "$keep"
+}
+rotate_now() {
+  local f="$1" keep="$2" i
+  rm -f "$f.$keep"
+  for ((i = keep - 1; i >= 1; i--)); do
+    [ ! -e "$f.$i" ] || mv -f "$f.$i" "$f.$((i + 1))"
+  done
+  cp -p "$f" "$f.1"
+  : > "$f"
+}
+
+# Every account: a folder under accounts/ (or accounts/<group>/) that holds an env file.
+ACCOUNTS=()
+for env in "$SDLCA_SPAWN_HOME"/accounts/*/env "$SDLCA_SPAWN_HOME"/accounts/*/*/env; do
+  [ -f "$env" ] || continue
+  name="${env#"$SDLCA_SPAWN_HOME"/accounts/}"
+  ACCOUNTS+=("${name%/env}")
+done
+
+LOG_MAX="${SDLCA_LOG_MAX_KB:-4096}"
+LOG_KEEP="${SDLCA_LOG_KEEP:-3}"
+whole "$LOG_MAX" && [ "$LOG_MAX" -ge 1 ] || LOG_MAX=4096
+whole "$LOG_KEEP" && [ "$LOG_KEEP" -ge 1 ] && [ "$LOG_KEEP" -le 20 ] || LOG_KEEP=3
+
+FOREVER=0 KEEP_DAYS=0
+for a in ${ACCOUNTS[@]+"${ACCOUNTS[@]}"}; do
+  days="$( (load_account "$a" > /dev/null 2>&1 && printf '%s' "${SDLCA_FAILED_KEEP_DAYS:-30}") || printf 30)"
+  if whole "$days" && [ "$days" -gt 0 ]; then
+    [ "$days" -le "$KEEP_DAYS" ] || KEEP_DAYS="$days"
+  else
+    FOREVER=1
+  fi
+done
+[ "$KEEP_DAYS" -gt 0 ] || KEEP_DAYS=30
+
+FAILED="$SDLCA_SPAWN_HOME/run/failed"
+if [ -d "$FAILED" ]; then
+  if [ "$FOREVER" -eq 0 ]; then
+    n="$(find "$FAILED" -maxdepth 1 -type f -name '*.json' -mtime +"$KEEP_DAYS" 2> /dev/null | wc -l | tr -d ' ')"
+    [ "$n" -eq 0 ] || act "delete $n saved event(s) older than $KEEP_DAYS days" find "$FAILED" -maxdepth 1 -type f -name '*.json' -mtime +"$KEEP_DAYS" -delete
+  fi
+  n="$(find "$FAILED" -maxdepth 1 -type f \( -name '.*.tmp.*' -mmin +1440 -o -name '*.json' -size 0 -mmin +60 \) 2> /dev/null | wc -l | tr -d ' ')"
+  [ "$n" -eq 0 ] || act "delete $n temporary or empty file(s) in run/failed" find "$FAILED" -maxdepth 1 -type f \( -name '.*.tmp.*' -mmin +1440 -o -name '*.json' -size 0 -mmin +60 \) -delete
+fi
+
+for a in ${ACCOUNTS[@]+"${ACCOUNTS[@]}"}; do
+  acc="$SDLCA_SPAWN_HOME/accounts/$a"
+  rotate_log "$acc/handler.log" "$LOG_MAX" "$LOG_KEEP"
+  rotate_log "$acc/listener.log" "$LOG_MAX" "$LOG_KEEP"
+  n="$(find "$acc" -maxdepth 1 -type f \( -name '.cursor.*' -o -name '.state.*' \) -mmin +1440 2> /dev/null | wc -l | tr -d ' ')"
+  [ "$n" -eq 0 ] || act "$a: delete $n temporary state file(s)" find "$acc" -maxdepth 1 -type f \( -name '.cursor.*' -o -name '.state.*' \) -mmin +1440 -delete
+  if [ -n "$(find "$acc" -maxdepth 1 -type f -name 'eye.json.tmp' -mmin +60 2> /dev/null)" ]; then
+    act "$a: delete eye.json.tmp" rm -f "$acc/eye.json.tmp"
+  fi
+  # an eye record whose time is over
+  if [ -f "$acc/eye.json" ] && python3 -I -B -c 'import json, sys, time
+try:
+    sys.exit(0 if float(json.load(open(sys.argv[1]))["expires"]) < time.time() else 1)
+except (OSError, ValueError, KeyError, TypeError):
+    sys.exit(0)' "$acc/eye.json" 2> /dev/null; then
+    act "$a: delete eye.json (its time is over)" rm -f "$acc/eye.json"
+  fi
+  # a look lock whose owner is gone (a power cut or a recycle of the machine leaves it behind)
+  if [ -d "$acc/look.lock" ] && [ -n "$(find "$acc/look.lock" -maxdepth 0 -mmin +10 2> /dev/null)" ]; then
+    holder=""
+    read -r holder _ < "$acc/look.lock/pid" 2> /dev/null || true
+    if ! [[ "$holder" =~ ^[0-9]+$ ]] || ! kill -0 "$holder" 2> /dev/null; then
+      act "$a: remove look.lock (its owner is gone)" rm -rf "$acc/look.lock"
+    fi
+  fi
+done
+say "accounts: ${#ACCOUNTS[@]}"
+if [ "${#ACCOUNTS[@]}" -gt 0 ]; then
+  "$SDLCA_CODE_DIR/bin/sdlca-status" ${ACCOUNTS[@]+"${ACCOUNTS[@]}"} || true
+fi

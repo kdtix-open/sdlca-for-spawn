@@ -1,0 +1,9 @@
+test_common.sh 37
+test_doctor.sh 14
+test_listen.sh 41
+test_on_chat.sh 363
+test_onboard.sh 33
+test_reliability.sh 50
+test_setup_scripts.sh 47
+test_token.sh 47
+test_tools.sh 756

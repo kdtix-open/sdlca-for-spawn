@@ -20,8 +20,12 @@ import subprocess
 import sys
 import urllib.parse
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import home as _home  # noqa: E402
+import sdlca_trace  # noqa: E402
+
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
-ACCOUNT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}(/[a-z0-9][a-z0-9_-]{0,63})?$")
+ACCOUNT_RE = _home.ACCOUNT_RE
 ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
 COMMAND_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SERVER_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
@@ -31,14 +35,17 @@ LONG_TOKEN = re.compile(r"[A-Za-z0-9+/_=-]{32,}")
 PINNED = re.compile(r"^(@?[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?)@[0-9][A-Za-z0-9.+_-]*$")
 KEYS = {"name", "version", "summary", "homepage", "license", "maintainer", "inject", "commands", "credentials", "mcp", "check"}
 REQUIRED = ("name", "version", "summary", "license")
-RESERVED_ENV = {"PATH", "HOME", "SHELL", "USER", "LOGNAME", "IFS", "ENV", "BASH_ENV", "PYTHONPATH", "PYTHONHOME", "NODE_OPTIONS", "NODE_PATH", "TMPDIR"}
+RESERVED_ENV = {"PATH", "HOME", "SHELL", "USER", "LOGNAME", "IFS", "ENV", "BASH_ENV", "PYTHONPATH", "PYTHONHOME", "NODE_OPTIONS", "NODE_PATH", "TMPDIR",
+              "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE",
+              "PERL5OPT", "PERL5LIB", "RUBYOPT", "RUBYLIB", "PYTHONSTARTUP", "PYTHONUSERBASE", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"}
 RESERVED_PREFIX = ("SPAWN_", "SDLCA_", "LD_", "GIT_", "DYLD_", "BASH_")
 # A command an extension may name must not be a way to run anything else, or to print the environment. This list is a guard, not a
 # guarantee: the owner still reads what an extension asks for before turning it on.
 DENY = set("""env printenv set export declare typeset sh bash zsh dash ksh fish csh tcsh eval exec source xargs nohup timeout time command
 busybox python python2 python3 perl ruby php lua node nodejs bun deno npx npm pnpm yarn pip pip3 uv uvx bunx tsx ts-node
 curl wget nc ncat netcat socat ssh scp sftp telnet ftp sudo su doas git gh make awk gawk mawk sed find tar cat tee dd cp mv rm
-chmod chown ln mount kill pkill rsync xdg-open open""".split())
+chmod chown ln mount kill pkill rsync xdg-open open head tail grep egrep fgrep rg ag less more jq yq xxd od strings base64 sort cut
+paste tac nl rev fold uniq column hexdump""".split())
 MCP_RUNNERS = ("npx", "uvx", "bunx")
 MAX_MANIFEST = 65536
 MAX_PROMPT = 4000
@@ -49,7 +56,7 @@ class ExtError(Exception):
 
 
 def spawn_home():
-    return os.environ.get("SDLCA_SPAWN_HOME") or os.path.expanduser("~/.sdlca/spawn")
+    return _home.spawn_home()
 
 
 def ext_root(home):
@@ -622,11 +629,17 @@ def cmd_run(args):
             return die("%s is not enabled for %s" % (name, account))
         if argv[0] not in manifest["commands"]:
             return die("%s may only run: %s" % (name, ", ".join(manifest["commands"]) or "nothing"))
-    path = shutil.which(argv[0], path=os.environ.get("PATH"))
+    # Only absolute PATH entries count (an empty or relative one means the current folder, which can be a world clone), the
+    # same rule as lib/refresh.py safe_path, and the program must not sit in a folder that group or others can write to.
+    entries = [e for e in (os.environ.get("PATH") or os.defpath).split(os.pathsep) if e and os.path.isabs(e)]
+    path = shutil.which(argv[0], path=os.pathsep.join(entries)) if os.sep not in argv[0] else None
     if not path:
-        return die("%s is not installed or not on PATH" % argv[0])
+        return die("%s is not installed or not on an absolute PATH entry" % argv[0])
+    if os.stat(os.path.dirname(os.path.realpath(path))).st_mode & 0o022 and not os.stat(os.path.dirname(os.path.realpath(path))).st_mode & stat.S_ISVTX:
+        return die("%s is in a folder that group or others can write to; refusing to give it the extension's keys" % path)
     env = _child_env(home, account, manifest)
     sys.stdout.flush()
+    sdlca_trace.emit("ext.run", ext=name, cmd=argv[0])  # names the manifest declares; no arguments, no keys (the program replaces this one, so no rc)
     os.execve(path, argv, env)
     return 1
 

@@ -71,6 +71,40 @@ class AllowTests(unittest.TestCase):
         self.assertEqual(os.stat(home).st_mode & 0o777, 0o700)
         self.assertEqual(os.stat(os.path.join(home, "allowlist.json")).st_mode & 0o777, 0o600)
 
+    def test_changes_are_refused_inside_an_agent_turn(self):
+        self.env["SDLCA_TURN_ACCOUNT"] = "alice"
+        for args in (("slack", "add", "dana", "U0123ABCD"), ("spawn", "add", "alice", "carol"), ("spawn", "remove", "alice", "carol")):
+            result = self.allow(*args)
+            self.assertNotEqual(result.returncode, 0, args)
+            self.assertIn("not available inside an agent turn", result.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "allowlist.json")))
+        self.assertEqual(self.allow("list").returncode, 0)
+
+    def test_an_agent_handle_prints_a_loop_warning(self):
+        result = self.allow("spawn", "add", "alice", "@@helper")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("can loop", result.stderr)
+        self.assertNotIn("can loop", self.allow("spawn", "add", "alice", "carol").stderr)
+
+
+    def test_add_and_remove_a_world_sender(self):
+        result = self.allow("spawn", "add-world", "@Alice/Game-1", "savi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("only from messages", result.stderr)
+        self.assertEqual(self.data()["spawn_worlds"], {"@alice/game-1": ["savi"]})
+        self.allow("spawn", "add-world", "@alice/game-1", "savi")
+        self.assertEqual(self.data()["spawn_worlds"], {"@alice/game-1": ["savi"]})
+        self.assertEqual(self.allow("spawn", "remove-world", "@alice/game-1", "savi").returncode, 0)
+        self.assertEqual(self.data()["spawn_worlds"], {"@alice/game-1": []})
+
+    def test_a_world_sender_needs_a_real_world_and_a_real_name(self):
+        for args in (("alice/game-1", "savi"), ("@alice", "savi"), ("@alice/game-1", "bad name"), ("@alice/../x", "savi"), ("@alice/game-1",)):
+            self.assertNotEqual(self.allow("spawn", "add-world", *args).returncode, 0, args)
+
+    def test_a_turn_cannot_add_one(self):
+        self.env["SDLCA_TURN_ACCOUNT"] = "alice"
+        self.assertNotEqual(self.allow("spawn", "add-world", "@alice/game-1", "savi").returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -106,6 +106,14 @@ class WorldsTests(WorldsCase):
         self.assertTrue(os.path.isdir(os.path.join(self.repos, "alice", "game-one", ".git")))
         self.assertFalse(os.path.exists(os.path.join(self.repos, "alice", "game-1")))
 
+    def test_a_run_leaves_a_trace_of_counts(self):
+        os.makedirs(os.path.join(self.tmp.name, "acc"))
+        self.env["ACC"] = os.path.join(self.tmp.name, "acc")
+        self.worlds("--apply")
+        with open(os.path.join(self.env["ACC"], "trace.jsonl")) as handle:
+            record = json.loads(handle.read().strip().splitlines()[-1])
+        self.assertEqual((record["ev"], record["apply"], record["listed"], record["selected"]), ("worlds.run", 1, 1, 1))
+
     def test_a_second_run_is_a_no_op(self):
         self.worlds("--apply")
         self.assertIn("ok @alice/game-1", self.worlds("--apply"))
@@ -130,6 +138,27 @@ class WorldsTests(WorldsCase):
         self.env["ACCOUNT"] = "bob"
         self.worlds("--apply")
         self.assertEqual(self.registry()["accounts"], ["alice", "bob"])
+
+    def test_an_account_that_no_longer_lists_a_world_is_removed_from_it(self):
+        self.worlds("--apply")
+        self.env["ACCOUNT"] = "bob"
+        self.worlds("--apply")
+        self.assertEqual(self.registry()["accounts"], ["alice", "bob"])
+        with open(os.path.join(self.origin, "api", "agent", "v1", "me"), "w") as handle:
+            json.dump({"worlds": []}, handle)
+        out = self.worlds()  # a dry run says so and changes nothing
+        self.assertIn("bob no longer lists @alice/game-1", out)
+        self.assertEqual(self.registry()["accounts"], ["alice", "bob"])
+        self.worlds("--apply")
+        self.assertEqual(self.registry()["accounts"], ["alice"])  # alice still serves it; the world and its clone stay
+        self.assertTrue(os.path.isdir(os.path.join(self.repos, "alice", "game-1", ".git")))
+
+    def test_an_answer_that_is_not_a_list_removes_no_account(self):
+        self.worlds("--apply")
+        with open(os.path.join(self.origin, "api", "agent", "v1", "me"), "w") as handle:
+            json.dump({"worlds": "oops"}, handle)
+        self.worlds("--apply")
+        self.assertEqual(self.registry()["accounts"], ["alice"])
 
     def test_an_account_inside_a_group_is_recorded_under_its_full_name(self):
         self.env["ACCOUNT"] = "sdlca-for-spawn/alice"

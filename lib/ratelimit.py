@@ -12,7 +12,27 @@ import fcntl
 import math
 import os
 import sys
+import tempfile
 import time
+
+
+def write_durably(path, data):
+    """Replace path with data through a temp file in the same folder, so a power cut leaves the old file or the new one."""
+    folder = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".state.")
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def main(argv):
@@ -27,11 +47,17 @@ def main(argv):
     if limit <= 0:
         return
     now = time.time()
-    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
-    with os.fdopen(fd, "r+b") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+    # The lock is on a separate file: the data file is replaced, and a lock on a replaced file protects nothing.
+    lock_fd = os.open(path + ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+    with os.fdopen(lock_fd, "r+b") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            with open(path, "rb") as handle:
+                text = handle.read().decode("utf-8", "replace")
+        except FileNotFoundError:
+            text = ""
         stamps = []
-        for line in handle.read().decode("utf-8", "replace").splitlines():
+        for line in text.splitlines():
             try:
                 stamp = float(line)
             except ValueError:
@@ -41,9 +67,7 @@ def main(argv):
         if len(stamps) >= limit:
             sys.exit(1)
         stamps.append(now)
-        handle.seek(0)
-        handle.truncate()
-        handle.write(("\n".join("%.3f" % s for s in stamps) + "\n").encode("utf-8"))
+        write_durably(path, ("\n".join("%.3f" % s for s in stamps) + "\n").encode("utf-8"))
 
 
 if __name__ == "__main__":

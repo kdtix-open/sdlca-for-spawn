@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Replay events that sdlca-on-chat kept in run/failed (a failed or timed-out turn, a rate-limited one, a turn that waited too long for its
+# world, an event left unhandled). It never prints the saved chat text and never posts anything itself: it runs the normal handler for the
+# account on the saved event, so the sender is checked again, the hourly cap applies and the agent runs as for a new message.
+# A saved event is removed only when the handler has recorded its id as handled (handled.ids). An event that is kept again (for example the
+# cap is still reached), or that has no id, stays where it is.
+#   sdlca-replay <account> --list     the saved events: id, age in minutes, size (the folder is shared by all accounts)
+#   sdlca-replay <account> <id>       replay one
+#   sdlca-replay <account> --all      replay every saved event, oldest first
+# usage: sdlca-replay <account> (--list | --all | <event-id>)
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
+case "${1:-}" in -h | --help) usage_header "$0"; exit 0 ;; esac
+[ "$#" -eq 2 ] || die "usage: sdlca-replay <account> (--list | --all | <event-id>)"
+refuse_in_turn "sdlca-replay"
+ACCOUNT_ARG="$1"
+load_account "$ACCOUNT_ARG"
+FAILED="$SDLCA_SPAWN_HOME/run/failed"
+[ -d "$FAILED" ] || {
+  echo "nothing is saved (no run/failed folder)"
+  exit 0
+}
+ID_RE='^[A-Za-z0-9_-]{1,80}$'
+
+replay_one() {
+  local id="$1" file="$FAILED/$1.json" rc=0
+  [[ "$id" =~ $ID_RE ]] || die "not an event id: $id"
+  [ -f "$file" ] && [ ! -L "$file" ] || die "no saved event $id"
+  # sdlca-on-chat takes the event from SPAWN_EVENT. Not exported to anything but the handler.
+  SPAWN_EVENT="$(cat "$file")" "$SDLCA_CODE_DIR/bin/sdlca-on-chat" "$ACCOUNT_ARG" || rc=$?
+  if python3 -I -B "$SDLCA_CODE_DIR/lib/dedupe.py" seen "$ACC/handled.ids" "$id"; then
+    rm -f "$file"
+    echo "replayed $id: handled, saved copy removed"
+  else
+    echo "replayed $id: not handled (handler status $rc); the saved copy stays"
+    return 1
+  fi
+}
+
+case "$2" in
+  --list)
+    n=0
+    for f in "$FAILED"/*.json; do
+      [ -f "$f" ] || continue
+      id="$(basename "$f" .json)"
+      printf '%s  age=%sm  size=%sB\n' "$id" $((($(date +%s) - $(stat -c %Y "$f")) / 60)) "$(stat -c %s "$f")"
+      n=$((n + 1))
+    done
+    echo "$n saved event(s)"
+    ;;
+  --all)
+    status=0
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      id="$(basename "$f" .json)"
+      [[ "$id" =~ $ID_RE ]] || continue
+      replay_one "$id" || status=1
+    done < <(ls -tr "$FAILED"/*.json 2> /dev/null || true)
+    exit "$status"
+    ;;
+  -*) die "unknown option: $2" ;;
+  *) replay_one "$2" ;;
+esac
