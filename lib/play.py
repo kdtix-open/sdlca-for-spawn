@@ -203,6 +203,11 @@ def main(argv):
             with open(argv[3], encoding="utf-8") as handle:
                 report = json.load(handle)
             lines, ok = report_lines(plan, report, argv[4])
+            settle = report.get("settle") if isinstance(report.get("settle"), dict) else None
+            if settle:
+                seconds = float(settle.get("ms", 0)) / 1000.0 if isinstance(settle.get("ms"), (int, float)) else 0.0
+                lines.insert(0, ("the page was drawing quickly after %.0f s" % seconds) if settle.get("settled") else
+                             ("the page was still drawing slowly after %.0f s: a picture now may fail, and the client may drop the eye (it gives a frame 2 s)" % seconds))
             print("\n".join(lines))
             return 0 if ok else 6
         sys.stderr.write("usage: play.py prepare <steps-file> | play.py policy | play.py report <plan.json> <report.json> <picture-prefix>\n")
