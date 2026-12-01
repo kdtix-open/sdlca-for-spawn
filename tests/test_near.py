@@ -13,10 +13,10 @@ import helpers
 sys.path.insert(0, os.path.join(helpers.ROOT, "lib"))
 import near  # noqa: E402
 
-# What the real client printed for a room with the asker, the agent's own body and a builder's helper (the numbers are the real ones).
-PLAYERS = """       (-0.6, 23.6, -9.2)      player/c_actor:pa_3c0436e789a938ed1878c0910fd9b383  “lanthief”
-  you  (104.5, 21.5, 30.7)     player/c_actor:pa_9d779eedd647019f61525ae14f10cb50  “sdlca”
-       (3.6, 23.6, 6.4)        player/c_actor:pa_b38fc353f7f17fab7cf5e2300e2a5ebf  “lanthief's Savi”  (tagged helper: a builder's body, not in world.players)  (parked: no socket drives this body)
+# The shape of what the client prints for a room with the asker, the agent's own body and a builder's helper (the ids are made up).
+PLAYERS = """       (-0.6, 23.6, -9.2)      player/c_actor:pa_00000000000000000000000000000001  “lanthief”
+  you  (104.5, 21.5, 30.7)     player/c_actor:pa_00000000000000000000000000000002  “sdlca”
+       (3.6, 23.6, 6.4)        player/c_actor:pa_00000000000000000000000000000003  “lanthief's Savi”  (tagged helper: a builder's body, not in world.players)  (parked: no socket drives this body)
   Spawn's server runs this room's programs on the places no person's tab runs: it has no body and is no player
 around you:
   in the room with you: lanthief (@lanthief), lanthief's Savi
