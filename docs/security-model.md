@@ -168,6 +168,15 @@ What the tool does so that a mistake does not become harm:
 
 [`tests/test_body.py`](../tests/test_body.py) checks these against a stand-in Spawn, and [`tests/test_state_files.py`](../tests/test_state_files.py) checks the opener that sends the token (no kind of redirect is followed, and the proxy is ignored when asked), and `tests/test_say.py` and `tests/test_worlds.py` check that no proxy gets the token from those two tools.
 
+## The click latch for plate proofs
+
+`sdlca-look --steps` lets an agent press keys and click controls on the page of its own body, as a player would. That is new power, so it is latched, and the latch is yours to move:
+
+- **Default `guarded`.** A click is refused when the control's text, title, aria-label or `data-sdlca` name holds a word of a never list (good, needs work, swap prover, add prover, remove prover, assign, reopen, send, pin here). Those controls seal or send back a card, pay someone or post in someone's name. The check runs on the label before a browser opens and again on the control that was really found, so a label that resolves to another button is still caught.
+- **The switch is in the account's env file and nowhere else.** `SDLCA_PLAY_CLICKS` (`guarded`, `any`, `none`), `SDLCA_PLAY_NEVER_CLICK` and `SDLCA_PLAY_ALLOW_CLICK` are read after the tool drops any value that came in with its environment, so an agent cannot switch the latch off by putting a setting in front of the command. A value the tool does not know counts as `guarded`.
+- **No typing, no other page.** The steps have no verb that types text, and they play only on the resident body's own page, over the local DevTools address. They never join cold, and they print nothing from the page's address, storage or cookies.
+- **Residual risk.** The never list matches words, so a control with a different word does the same job unlatched, and a key press can do whatever the game binds it to. The latch lowers the risk of an unattended click on a card's sealing buttons; it does not make the agent's clicks safe. Keep the default, and turn it off only for a world and a time when you are watching.
+
 ## Optional extensions
 
 `sdlca-ext` lets the owner add outside tools and MCP servers (see [Optional extensions](extensions.md)). What it guards, and what it cannot:

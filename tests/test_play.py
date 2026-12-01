@@ -1,0 +1,139 @@
+# SPDX-License-Identifier: Apache-2.0
+"""lib/play.py: the step file and the click latch that the owner sets in the account's env file. No browser and no network."""
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+import helpers
+
+sys.path.insert(0, os.path.join(helpers.ROOT, "lib"))
+import play  # noqa: E402
+
+GOOD = "press Shift+/\nexpect-text Try Walk\nclick-text oldest\nshot\npress Shift+/\nexpect-gone Try Walk\n"
+
+
+class PlayTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, True))
+        self.guarded = play.policy_from_env({})
+
+    def steps(self, text, policy=None):
+        return play.parse_steps(text, policy or self.guarded)
+
+    def test_the_default_is_guarded_with_the_built_in_never_list(self):
+        self.assertEqual(self.guarded["mode"], "guarded")
+        for word in ("good", "needs work", "swap prover", "assign", "reopen", "send"):
+            self.assertIn(word, self.guarded["never"])
+
+    def test_the_owner_can_switch_the_latch_and_change_the_list(self):
+        self.assertEqual(play.policy_from_env({"SDLCA_PLAY_CLICKS": "any"})["mode"], "any")
+        self.assertEqual(play.policy_from_env({"SDLCA_PLAY_CLICKS": " NONE "})["mode"], "none")
+        for odd in ("", "off", "true", "anything", "guarded; any"):
+            self.assertEqual(play.policy_from_env({"SDLCA_PLAY_CLICKS": odd})["mode"], "guarded", odd)  # what is not known is the safe one
+        replaced = play.policy_from_env({"SDLCA_PLAY_NEVER_CLICK": "Delete , Pay now,,"})
+        self.assertEqual(replaced["never"], ["delete", "pay now"])
+        trimmed = play.policy_from_env({"SDLCA_PLAY_ALLOW_CLICK": "Good, needs work"})
+        self.assertNotIn("good", trimmed["never"])
+        self.assertNotIn("needs work", trimmed["never"])
+        self.assertIn("assign", trimmed["never"])
+        self.assertEqual(play.policy_from_env({"SDLCA_PLAY_NEVER_CLICK": " , ,"})["never"], list(play.DEFAULT_NEVER))  # empty is the built-in list, never "no list"
+
+    def test_the_latch_refuses_by_any_text_of_the_control_and_inside_longer_words(self):
+        self.assertEqual(play.refused_by_latch(self.guarded, "\u2713 Good"), "good")
+        self.assertEqual(play.refused_by_latch(self.guarded, "seal", "Good job"), "good")
+        self.assertEqual(play.refused_by_latch(self.guarded, "x", "", "SWAP   prover"), "swap prover")
+        self.assertIsNone(play.refused_by_latch(self.guarded, "oldest", "sort by age", "tw-sort-oldest"))
+        self.assertIsNone(play.refused_by_latch({"mode": "any", "never": ["good"]}, "Good"))
+        self.assertIn("none", play.refused_by_latch({"mode": "none", "never": []}, "oldest"))
+
+    def test_a_good_file_is_parsed_in_order(self):
+        steps = self.steps("# a plate\n\n" + GOOD)
+        self.assertEqual([s["verb"] for s in steps], ["press", "expect-text", "click-text", "shot", "press", "expect-gone"])
+        self.assertEqual([s["n"] for s in steps], [1, 2, 3, 4, 5, 6])
+        self.assertEqual(steps[0]["arg"], "Shift+/")
+
+    def test_only_the_listed_verbs_exist_and_nothing_types(self):
+        for line in ("type hello", "goto https://example.com", "eval 1", "click 10,20", "press", "shot now", "free-cursor now", "click-text", "wait soon", "wait 0", "wait 11"):
+            with self.assertRaises(play.PlayError, msg=line):
+                self.steps(line)
+
+    def test_keys_are_single_keys_and_only_shift_and_alt_combine(self):
+        for key in ("Shift+/", "P", "Escape", "F2", "Shift+Slash", "Alt+3", "ArrowUp", "["):
+            self.assertEqual(self.steps("press " + key)[0]["arg"], key)
+        for key in ("Control+w", "Meta+q", "Shift+Control+a", "ab", "Delete", "Control+Alt+Delete", "F13", ""):
+            with self.assertRaises(play.PlayError, msg=key):
+                self.steps("press " + key)
+
+    def test_limits(self):
+        with self.assertRaises(play.PlayError):
+            self.steps("\n".join(["shot"] * (play.MAX_STEPS + 1)))
+        self.steps("\n".join(["shot"] * play.MAX_STEPS))
+        with self.assertRaises(play.PlayError):
+            self.steps("\n".join(["wait 10"] * 4))
+        with self.assertRaises(play.PlayError):
+            self.steps("expect-text " + "x" * 81)
+        with self.assertRaises(play.PlayError):
+            self.steps("expect-text a\x07b")
+        with self.assertRaises(play.PlayError):
+            self.steps("# only a comment\n")
+
+    def test_a_click_on_a_never_list_label_is_refused_before_a_browser_opens_unless_the_owner_allows_it(self):
+        with self.assertRaises(play.PlayError) as caught:
+            self.steps("click-text \u2713 Good")
+        self.assertIn("SDLCA_PLAY_CLICKS=guarded", str(caught.exception))
+        self.assertIn("env file", str(caught.exception))
+        self.steps("click-text \u2713 Good", play.policy_from_env({"SDLCA_PLAY_CLICKS": "any"}))
+        self.steps("click-text Good", play.policy_from_env({"SDLCA_PLAY_ALLOW_CLICK": "good"}))
+        with self.assertRaises(play.PlayError):
+            self.steps("click-text oldest", play.policy_from_env({"SDLCA_PLAY_CLICKS": "none"}))
+        self.steps("expect-text Good")  # reading the word is fine; only a click is latched
+
+    def test_prepare_reads_only_a_plain_small_file(self):
+        path = os.path.join(self.tmp, "s.txt")
+        with open(path, "w") as handle:
+            handle.write(GOOD)
+        self.assertEqual(len(play.prepare(path, {})["steps"]), 6)
+        link = os.path.join(self.tmp, "link.txt")
+        os.symlink(path, link)
+        for bad in (link, self.tmp, os.path.join(self.tmp, "missing.txt")):
+            with self.assertRaises(play.PlayError, msg=bad):
+                play.prepare(bad, {})
+        big = os.path.join(self.tmp, "big.txt")
+        with open(big, "w") as handle:
+            handle.write("shot\n" * 4000)
+        with self.assertRaises(play.PlayError):
+            play.prepare(big, {})
+
+    def test_the_cli_prints_a_plan_or_says_why_not(self):
+        path = os.path.join(self.tmp, "s.txt")
+        with open(path, "w") as handle:
+            handle.write(GOOD)
+        ok = helpers.run(["python3", "-I", "-B", os.path.join(helpers.ROOT, "lib", "play.py"), "prepare", path], env={"SDLCA_PLAY_CLICKS": "none"}, timeout=30)
+        self.assertEqual(ok.returncode, 1, "a click step under none is refused")
+        with open(path, "w") as handle:
+            handle.write("press Shift+/\nshot\n")
+        ok = helpers.run(["python3", "-I", "-B", os.path.join(helpers.ROOT, "lib", "play.py"), "prepare", path], env={"SDLCA_PLAY_CLICKS": "none"}, timeout=30)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        plan = json.loads(ok.stdout)
+        self.assertEqual(plan["policy"]["mode"], "none")
+        self.assertEqual(len(plan["steps"]), 2)
+
+    def test_the_report_has_a_line_per_step_and_says_when_one_failed(self):
+        plan = {"steps": self.steps(GOOD), "policy": self.guarded}
+        report = {"steps": [{"n": i, "verb": s["verb"], "ok": True, "detail": ""} for i, s in enumerate(plan["steps"], 1)]}
+        lines, ok = play.report_lines(plan, report, "/tmp/p.png")
+        self.assertTrue(ok)
+        self.assertEqual(len(lines), 6)
+        report["steps"][2].update(ok=False, detail="no visible control has that text")
+        report["steps"] = report["steps"][:3]
+        lines, ok = play.report_lines(plan, report, "/tmp/p.png")
+        self.assertFalse(ok)
+        self.assertIn("step 3 click-text oldest: FAILED (no visible control has that text)", lines)
+        self.assertIn("step 4 shot: not run", lines)
+
+
+if __name__ == "__main__":
+    unittest.main()
