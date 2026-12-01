@@ -41,6 +41,14 @@ class AssetTests(tb.CarryTests):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.sequence(), [("GET", "/api/agent/v1/me")])
 
+    def test_a_dry_run_says_nothing_about_the_agents_body_or_apply(self):
+        result = self.asset("alice", "@alice/game-1", self.path, "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for words in ("sdlca-asset: account alice", "Run it again without --dry-run to upload."):
+            self.assertIn(words, result.stdout)
+        for words in ("wears now", "linked to", "paid by", "--apply", "sdlca-body"):
+            self.assertNotIn(words, result.stdout)
+
     def traced(self):
         import json
         with open(os.path.join(self.account, "trace.jsonl"), encoding="utf-8") as handle:

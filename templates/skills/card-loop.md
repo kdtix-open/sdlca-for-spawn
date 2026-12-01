@@ -24,3 +24,8 @@ The job board's bell (the owner presses it) sends one chat line, from the owner'
 - The call takes the world's APP id, never its world id. They are two different UUIDs that look alike. Use only the card's `ask.appId` (or the app id the card's note gives). If the card has none, push `blocked` with the reason "need app id" and the unblock "ask that world's Savi for its app id (the number after `app` on its world line)". Do not guess, and do not use a world id.
 - Make the call once: `<kit>/bin/sdlca-crew <account> ask <appId>` when that tool is allowed, else `<kit>/bin/sdlca-api POST /api/games/<appId>/crew/ask`. Spawn answers `status: requested`. Put only that status in the card note.
 - On an error, push `blocked` with what came back and do not retry. Never approve, accept or invite anything: the world's creator approves.
+
+## When you are the card's prover
+- Only when the card names you its prover (the board's prover row, and a note from the owner that says so). The card must be Awaiting Proof (`try`); the tool refuses anything else.
+- Look at the thing the way a player would, then give the verdict through the card file, never by pressing Good or Needs work on the board: `sdlca-card <account> <@owner/world> <n> proof good --note "..." --media <link> --push`, or `... proof needs-work --note "<what is wrong>" --push`. A good verdict needs a picture (`sdlca-asset`, then `--media`); needs work needs a note.
+- The board applies a verdict once, so be sure before you push it. Good seals the card and pays the prover's share once.

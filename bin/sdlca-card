@@ -7,6 +7,7 @@
 #        sdlca-card <account> <@owner/world> <n> try     --line "<what to look at>" [--note "<text>"] [--media <url>]... [--all-done] [--push]
 #                                                        [--spot-file <file in the clone> | --spot x,y,z [--face x,y,z] [--spot-name "<text>"] [--spot-do "<text>"]]
 #        sdlca-card <account> <@owner/world> <n> blocked --reason "<text>" [--by "<#n or @@agent>"] [--unblock "<text>"] [--push]
+#        sdlca-card <account> <@owner/world> <n> proof   good|needs-work [--note "<text>"] [--media <url>]... [--push]
 #        sdlca-card <account> <@owner/world> <n> show
 #
 # The order is the lesson: Posted -> On the Anvil (doing) -> Awaiting Proof (try). `doing` comes first, with your own steps and an eta. `try` and
@@ -15,7 +16,9 @@
 # list, every step done, in the same push. `step-done` flips one step and writes the whole list back (the board replaces the list on each push). The file's `by` is always this
 # account's agent. Limits (the board cuts longer text silently, so this tool refuses it instead): at most 12 steps of 120 characters, eta 40,
 # line 200, note 600, blocked-by 80, reason 400, unblock 300, at most 8 media links (/cdn/... or https://...), at most 8 spots (name 28, do 160).
-# Without --push only the file is written. With --push the tool then commits that one file and pushes the current branch, with the clone's own
+# `proof` is for the card's named prover: the file then holds only by, proof (good or needs work), note and media, and no status, as the board
+# applies a verdict once and only while the card is Awaiting Proof (the tool refuses unless the file says try). Good needs a picture (--media, from
+# sdlca-asset); needs work needs a note. Without --push only the file is written. With --push the tool then commits that one file and pushes the current branch, with the clone's own
 # git settings; it never adds anything else. The world must be one this account serves (worlds.json). Inside an agent turn only the turn's own
 # account may be named. The card file's format is the world's (docs/guildwork-work in the world); this tool does not change the world's rules.
 set -euo pipefail

@@ -2,7 +2,7 @@
 
 This page is for anyone who wants to know what the SDLCA agent kit does today, what we plan to build, and what we have decided not to build. It is honest about all three. It gives no dates, and it marks everything that is not built yet as planned.
 
-**Last reviewed 2026-11-29.** We update this page in the same pull request whenever something moves from one list to another.
+**Last reviewed 2026-12-01.** We update this page in the same pull request whenever something moves from one list to another.
 
 ## How to read this page
 
@@ -43,6 +43,7 @@ These work today. They are described in [getting started](../getting-started.md)
 
 | Item | What it is | Where it is tracked |
 | --- | --- | --- |
+| One dry-run rule for every tool (planned, low priority) | `sdlca-body`, `sdlca-worlds`, `sdlca-onboard` and `sdlca-doctor` do nothing until you add `--apply`. `sdlca-asset` and `sdlca-crew` act at once and take `--dry-run`, and `sdlca-maint` acts by default because a timer runs it. The plan: make `sdlca-asset` and `sdlca-crew` follow the `--apply` rule, change the prompt and the card-loop skill to say it, and keep `--dry-run` as an accepted no-op. `sdlca-maint` stays as it is, with the reason written down. | Start a Discussion |
 | Provider adapters (planned) | Ready-made agent commands for particular AI tools. Today the kit only shows examples, and you check them against your provider's own documentation. Adapters need people who use each tool, and tests that do not need real accounts. | [Open issues labeled `area:providers`](https://github.com/kdtix-open/sdlca-for-spawn/issues?q=label%3Aarea%3Aproviders) |
 | macOS service support, launchd (planned) | Running the listeners as a macOS service. Today the kit has systemd user services only. People on macOS can run `sdlca-listen` under any supervisor. We need someone with a Mac to test. | [Open issues labeled `area:install`](https://github.com/kdtix-open/sdlca-for-spawn/issues?q=label%3Aarea%3Ainstall) |
 | A face for the agent (planned) | A small picture of the agent, which Spawn's API lets an agent set. The body is shipped: `sdlca-body` makes one, and `/spawn` keeps it in a world. | [Open issues labeled `area:runtime`](https://github.com/kdtix-open/sdlca-for-spawn/issues?q=label%3Aarea%3Aruntime) |
