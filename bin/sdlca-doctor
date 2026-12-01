@@ -134,6 +134,13 @@ for f in cursor handled.ids; do
   fi
 done
 
+PLAY_LINE="$(python3 -I -B "$SDLCA_CODE_DIR/lib/play.py" policy 2> /dev/null)" || PLAY_LINE=""
+case "$PLAY_LINE" in
+  "") warn "click latch: could not read it (lib/play.py)" ;;
+  guarded*) ok "click latch (sdlca-look --steps): $PLAY_LINE" ;;
+  any*) warn "click latch (sdlca-look --steps): OFF, any click is allowed (SDLCA_PLAY_CLICKS=any in the account's env file)" ;;
+  *) ok "click latch (sdlca-look --steps): $PLAY_LINE" ;;
+esac
 if [ -s "$ACC/extensions" ]; then ok "extensions: $(grep -c . "$ACC/extensions") enabled (run sdlca-ext check $NAME to test them)"; else ok "extensions: none enabled"; fi
 
 if command -v systemctl > /dev/null 2>&1 && [[ "$NAME" != */* ]]; then

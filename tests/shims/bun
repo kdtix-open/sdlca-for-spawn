@@ -9,6 +9,7 @@
 #   SHIM_BUN_SIZES="<n> <n> ..."   the size in bytes of the picture that the 1st, 2nd, ... call of the screenshot tool makes (the last one
 #                          repeats). The default is 30000, a real picture: sdlca-look counts anything under 20000 bytes as blank.
 #   SHIM_BUN_UNREACHABLE=<n> the first n calls of the screenshot tool say that the page could not be reached and exit with status 5
+#   SHIM_STEPS_FAIL=<n>    the step runner (lib/steps.mjs <cdp> <plan.json> <folder>) fails its step number n (and stops after an action step)
 # The screenshot tool's calls are counted in $SHIM_OUT/bun.calls (when SHIM_OUT is set).
 #   SHIM_PLANT_LINK=<link>=<target>   makes a symbolic link at <link> that points to <target> (an empty folder at <link> is replaced by it),
 #                          as somebody who is watching the look would do while it runs (after the join, before the picture is placed)
@@ -23,6 +24,30 @@ for loaded in bunfig.toml .env; do
   [ ! -e "./$loaded" ] || echo "bun shim: loaded ./$loaded from $PWD" >> "${SHIM_OUT:-/dev/null}/loaded-from-cwd"
 done
 [ -z "${SHIM_OUT:-}" ] || echo "$$" > "$SHIM_OUT/bun.pid"
+case "${1:-}" in
+  */steps.mjs)
+    python3 -I -B - "$3" "$4" << 'PY'
+import json, os, sys
+plan = json.load(open(sys.argv[1]))
+folder = sys.argv[2]
+fail = os.environ.get("SHIM_STEPS_FAIL")
+rows, code = [], 0
+for step in plan["steps"]:
+    ok = not (fail and str(step["n"]) == fail)
+    rows.append({"n": step["n"], "verb": step["verb"], "ok": ok, "detail": "" if ok else "shim failure"})
+    if step["verb"] == "shot" and ok:
+        with open(os.path.join(folder, "step-%d.png" % step["n"]), "wb") as handle:
+            handle.write(b"\211PNG\r\n\032\nstand-in" + b"\0" * 100)
+    if not ok and step["verb"] in ("press", "free-cursor", "click-text", "shot"):
+        code = 6
+        break
+with open(os.path.join(folder, "report.json"), "w") as handle:
+    json.dump({"steps": rows}, handle)
+sys.exit(code)
+PY
+    exit $?
+    ;;
+esac
 call=0
 case "${1:-}" in
   */shot.mjs)

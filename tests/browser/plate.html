@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<meta charset="utf-8"><title>plate</title>
+<style>body{font:16px sans-serif;background:#222;color:#eee} #plate{position:fixed;inset:20px;background:#432;padding:10px} button{margin:4px;padding:6px}</style>
+<div id="hud"><button id="open" data-sdlca="tw-open">🧭 Try Walk</button></div>
+<div id="plate" hidden>
+  <h2>Try Walk</h2><div id="progress" data-sdlca="tw-progress">0 of 5 walked</div>
+  <button data-sdlca="tw-sort-nearest">nearest</button>
+  <button data-sdlca="tw-sort-oldest" id="oldest">oldest</button>
+  <button data-sdlca="tw-sort-priority">priority</button>
+  <button>twin one</button><button>twin one</button>
+  <div id="prover" data-sdlca="tw-prover-row">prover: sdlca_spawn</div>
+  <button id="good">✓ Good</button><button id="needs">✎ Needs work</button>
+  <button id="seal" title="Good job, seal it">seal</button>
+  <button data-sdlca="tw-close" id="close">✕</button>
+  <div id="state">idle</div>
+</div>
+<script>
+const plate = document.getElementById('plate'), state = document.getElementById('state')
+addEventListener('keydown', (e) => {
+  if (e.code === 'Slash' && e.shiftKey) { plate.hidden = !plate.hidden; window.lastKey = e.key + '|' + e.code }
+})
+document.getElementById('open').onclick = () => { plate.hidden = false }
+document.getElementById('close').onclick = () => { plate.hidden = true }
+document.getElementById('oldest').onclick = () => { state.textContent = 'sorted: oldest' }
+for (const id of ['good', 'needs', 'seal']) document.getElementById(id).onclick = () => { state.textContent = 'CLICKED ' + id; window.sealed = id }
+</script>

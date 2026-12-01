@@ -3,6 +3,7 @@
 # Join a world with a software-rendered eye (or attach to the resident one), save one screenshot, and leave (a resident body stays).
 # usage: sdlca-look <account> <@owner/world> <out.png> [wait-seconds] [--spot <card.json> | --at <x,y,z> --face <x,y,z>] [--stand-off <metres>] [--yaw <degrees>] [--pitch <degrees>]
 #        sdlca-look --check [account]
+#        sdlca-look <account> <@owner/world> <out.png> --steps <steps-file>
 # --at stands the body with its FEET at a world position (metres, as a Try Walk spot gives it; the den floor is y 24), and --face turns
 # the camera toward a world point (metres) from the eye, which is the feet plus 1.6 m. Placing uses the Spawn client's `exec`, a run that
 # saves nothing (no --persist): the body is moved in the room and nowhere else, and the position is read back with `where` before the
@@ -19,6 +20,13 @@
 # to 80, 0 level, negative down). It takes the pointer lock like a player and moves the mouse, measuring the turn with `where` and
 # correcting it (lib/shot.mjs), and it takes the picture even if it could not reach the aim. Without them the camera stays as it stands.
 # The camera starts facing yaw 0 (level). Yaw 0 faces -z in this engine's camera.
+#
+# --steps <file> plays a short script on the resident body's page like a player (press Shift+/ to open a plate, click a button, expect
+# some text, take a picture after each `shot`): see lib/play.py for the file, and docs/looking-at-a-world.md. It needs the resident body
+# (send /spawn first), never joins cold, and does not combine with --at, --spot or the aim options. <out.png> is then a name to build on:
+# the pictures are <out>-<step number>.png, each a NEW file under the same rules. Clicks go through the owner's latch, which only the
+# account's env file can set: SDLCA_PLAY_CLICKS (guarded, the default; any; none), SDLCA_PLAY_NEVER_CLICK and SDLCA_PLAY_ALLOW_CLICK. There
+# is no step that types text. Exit status 6 says that a step failed (the report says which; the pictures are still kept).
 #
 # What it refuses, before it joins anything:
 #   - A world this account does not serve. The address (or an old address of a renamed world, which is joined under its current
@@ -57,7 +65,7 @@ set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
 
-USAGE="usage: sdlca-look <account> <@owner/world> <out.png> [wait-seconds] [--spot <card.json> | --at <x,y,z> --face <x,y,z>] [--stand-off <metres>] [--yaw <degrees>] [--pitch <degrees>]   or: sdlca-look --check [account]"
+USAGE="usage: sdlca-look <account> <@owner/world> <out.png> [wait-seconds] [--spot <card.json> | --at <x,y,z> --face <x,y,z>] [--stand-off <metres>] [--yaw <degrees>] [--pitch <degrees>] | --steps <file>   or: sdlca-look --check [account]"
 WORLD_RE='^@{1,2}[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
 # The client's line that gives the page (its label "page :", then http://127.0.0.1:<port>, then more text), cut down to the address.
 PAGE_SED='s#^[[:space:]]*page[[:space:]]*:[[:space:]]*(http://127\.0\.0\.1:[1-9][0-9]{0,4})([/[:space:]].*)?$#\1#p'
@@ -191,11 +199,14 @@ esac
 
 [ "$#" -ge 3 ] || die "$USAGE"
 turn_guard "$1"
+# The click latch is the owner's: only the account's env file may set it. A value that came in with the environment (an agent can put one in front of
+# a command) is dropped before the file is read, so it cannot switch the latch off.
+unset SDLCA_PLAY_CLICKS SDLCA_PLAY_NEVER_CLICK SDLCA_PLAY_ALLOW_CLICK
 load_account "$1"
 WORLD="$2"
 OUT="$3"
 shift 3
-WAIT=8 YAW="-" PITCH="-" AT="-" FACE="-" SPOT="-" STANDOFF=0
+WAIT=8 YAW="-" PITCH="-" AT="-" FACE="-" SPOT="-" STANDOFF=0 STEPS="-"
 if [ "$#" -gt 0 ] && [[ "$1" =~ ^[0-9]+$ ]]; then WAIT="$1"; shift; fi
 while [ "$#" -gt 0 ]; do
   [ "$#" -ge 2 ] || die "$USAGE"
@@ -206,6 +217,7 @@ while [ "$#" -gt 0 ]; do
     --face) FACE="$2" ;;
     --spot) SPOT="$2" ;;
     --stand-off) STANDOFF="$2" ;;
+    --steps) STEPS="$2" ;;
     *) die "$USAGE" ;;
   esac
   shift 2
@@ -255,6 +267,11 @@ else:
   SPOT_OUT="$(python3 -I -B -c "$SPOT_PY" "$SPOT" 2>&1)" || die "--spot: $SPOT_OUT"
   AT="${SPOT_OUT%% *}" FACE="${SPOT_OUT##* }"
 fi
+if [ "$STEPS" != - ]; then
+  [[ "$STEPS" != -* ]] || die "the step file's path must not start with a dash"
+  { [ "$AT" = - ] && [ "$FACE" = - ] && [ "$YAW" = - ] && [ "$PITCH" = - ] && [ "$SPOT" = - ] && [ "$STANDOFF" = 0 ]; } ||
+    die "--steps plays on the body where it stands: do not combine it with --at, --face, --spot, --yaw, --pitch or --stand-off (place the body with a look first)"
+fi
 [[ "$WAIT" =~ ^[0-9]+$ ]] || die "wait-seconds must be a whole number"
 [[ "$WORLD" =~ $WORLD_RE ]] || die "the world must look like @owner/world (an option or anything else is refused)"
 LIMIT="$(time_limit)" || die "SDLCA_LOOK_TIMEOUT must be a whole number of seconds from 1 to 3600 (the default is 240), not '${SDLCA_LOOK_TIMEOUT:-}'"
@@ -297,11 +314,17 @@ command -v timeout > /dev/null 2>&1 || die "timeout is not installed (GNU coreut
 [ -d "$SDLCA_CODE_DIR/node_modules/playwright-core" ] ||
   die "playwright-core is missing; run: (cd '$SDLCA_CODE_DIR' && bun install)"
 
+PLAN=""
+if [ "$STEPS" != - ]; then
+  # Checked before anything is joined: the steps, and the click latch against every click-text label.
+  PLAN="$(python3 -I -B "$SDLCA_CODE_DIR/lib/play.py" prepare "$STEPS")" || exit 1
+fi
 NAME="look$$"
 CHILD="" CDP=""
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/sdlca-look.XXXXXX")" # private (mode 0700); it holds the page address and the picture until it is placed
 case "$WORK" in /*) ;; *) WORK="$PWD/$WORK" ;; esac # (a relative TMPDIR)
 SHOT="$WORK/shot.png"
+[ -z "$PLAN" ] || printf '%s\n' "$PLAN" > "$WORK/plan.json"
 case "$SDLCA_CODE_DIR" in /*) ;; *) SDLCA_CODE_DIR="$(cd "$SDLCA_CODE_DIR" && pwd -P)" ;; esac # the paths below must still mean the same after the cd
 # From here on everything runs in that private, empty folder and not in the caller's. The caller is an agent working in a world's
 # clone, which other people can push to, and bun (which runs the client and the screenshot tool) loads ./bunfig.toml, whose "preload"
@@ -623,6 +646,34 @@ for pid in $(listener_pids "${CDP##*:}"); do
     die "the page address names port ${CDP##*:}, which a program that was already running before this look began holds; refusing to attach to it, because it is not a browser that this join started"
 done
 }
+if [ -n "$PLAN" ]; then
+  # Steps play on the resident body's page and never join cold: a body that joined for this would be a stranger to the plate's state.
+  [ -n "$RESIDENT" ] || die "--steps needs the resident body in $WORLD: send /spawn in that world's chat first (the steps play on a body that is already there, and a look does not join cold for them)"
+  for n in $(python3 -I -B -c 'import json, sys; print(" ".join(str(s["n"]) for s in json.load(open(sys.argv[1]))["steps"] if s["verb"] == "shot"))' "$WORK/plan.json"); do
+    if [ -e "${OUT%.png}-$n.png" ] || [ -L "${OUT%.png}-$n.png" ]; then die "refusing to write to ${OUT%.png}-$n.png: something is there already; give a name that does not exist yet"; fi
+  done
+  steps_t0="$(now_ms)"
+  STEPS_RC=0
+  run_limited "$(left)" bun "$SDLCA_CODE_DIR/lib/steps.mjs" "$CDP" "$WORK/plan.json" "$WORK" < /dev/null > /dev/null || STEPS_RC=$?
+  trace look.steps dur_ms=$(($(now_ms) - steps_t0)) rc="$STEPS_RC"
+  case "$STEPS_RC" in
+    0 | 6) ;;
+    5) die "the resident body's page could not be reached; its body may have ended. Send /spawn again" ;;
+    124 | 137) die "the steps did not finish within the time limit of $LIMIT seconds (SDLCA_LOOK_TIMEOUT)" ;;
+    *) exit "$STEPS_RC" ;; # the runner has said why
+  esac
+  [ -f "$WORK/report.json" ] || die "the steps made no report"
+  REPORT_RC=0
+  python3 -I -B "$SDLCA_CODE_DIR/lib/play.py" report "$WORK/plan.json" "$WORK/report.json" "$OUT" || REPORT_RC=$?
+  for pic in "$WORK"/step-*.png; do
+    [ -f "$pic" ] || continue
+    n="${pic##*/step-}"
+    n="${n%.png}"
+    python3 -I -B -c "$PLACE_PY" "$pic" "${OUT%.png}-$n.png" || exit 1 # it has said why
+    echo "saved ${OUT%.png}-$n.png"
+  done
+  exit "$REPORT_RC"
+fi
 [ -n "$RESIDENT" ] || cold_join
 [ "$(left)" -ge 1 ] || die "the join used up the time limit of $LIMIT seconds (SDLCA_LOOK_TIMEOUT) before the screenshot could start"
 # The software renderer draws nothing until the world has loaded, which can take a minute or more, so the first pictures are blank (about
