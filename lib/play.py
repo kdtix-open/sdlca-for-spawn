@@ -13,6 +13,9 @@ usage: play.py prepare <steps-file>     (environment: the SDLCA_PLAY_* settings,
 
 A step file is one step per line, `#` starts a comment. The verbs, and nothing else:
   press <key>             a key such as Shift+/ , P , Escape , F2 (only Shift and Alt may be combined with it)
+  press-to-show <key> <text>   press the key only if the text is NOT on screen, then check that it is (opens a plate whatever state the
+                          last run left it in: a toggle key pressed on an open plate would shut it)
+  press-to-hide <key> <text>   the reverse: press only if the text is on screen, then check that it is gone
   free-cursor             let go of the pointer lock, so that the next click reaches the page
   wait <seconds>          0.1 to 10 seconds, at most 30 seconds in all
   click-text <label>      click the one visible control whose text, title or data-sdlca name is that label
@@ -29,6 +32,9 @@ The click latch (the owner's switch, in accounts/<account>/env; nothing else can
                          Anything else counts as guarded.
   SDLCA_PLAY_NEVER_CLICK a comma-separated list that REPLACES the built-in never list (empty or unset: the built-in one)
   SDLCA_PLAY_ALLOW_CLICK a comma-separated list of never-list words to take off it for this account
+  SDLCA_PLAY_NAMED       name (the default) | text. A control that the world gave a data-sdlca name is judged by that name alone (hyphens and
+                         underscores read as spaces), because a world's builders name the controls that are safe to press and leave the risky
+                         ones unnamed, and a safe row can carry any words of its own (a card's title). text: judge every control by all its text.
 A word matches inside a longer one and is not case sensitive, so the latch errs on the side of refusing.
 """
 import json
@@ -70,15 +76,19 @@ def policy_from_env(env):
         mode = "guarded"
     never = words(env.get("SDLCA_PLAY_NEVER_CLICK")) or list(DEFAULT_NEVER)
     allowed = set(words(env.get("SDLCA_PLAY_ALLOW_CLICK")))
-    return {"mode": mode, "never": [w for w in never if w not in allowed]}
+    named = "text" if (env.get("SDLCA_PLAY_NAMED") or "name").strip().lower() == "text" else "name"
+    return {"mode": mode, "never": [w for w in never if w not in allowed], "named": named}
 
 
-def refused_by_latch(policy, *texts):
-    """The never-list word that a control's text holds, or None when the click may go ahead."""
+def refused_by_latch(policy, *texts, name=""):
+    """The never-list word that a control's text holds, or None when the click may go ahead. A control with a data-sdlca name is judged by the
+    name alone unless the owner asked for text (SDLCA_PLAY_NAMED=text)."""
     if policy["mode"] == "any":
         return None
     if policy["mode"] == "none":
         return "SDLCA_PLAY_CLICKS=none (no clicks)"
+    if name and policy.get("named", "name") == "name":
+        texts = (re.sub(r"[-_]+", " ", name),)
     low = [" ".join(str(t).split()).lower() for t in texts if t]
     for word in policy["never"]:
         if any(word in t for t in low):
@@ -111,6 +121,12 @@ def parse_steps(text, policy):
             if not KEY.fullmatch(arg):
                 raise PlayError("line %d: press takes one key such as Shift+/ , P , Escape or F2 (only Shift and Alt may be combined), not %r" % (number, arg[:40]))
             step["arg"] = arg
+        elif verb in ("press-to-show", "press-to-hide"):
+            key, _, text = arg.partition(" ")
+            if not KEY.fullmatch(key):
+                raise PlayError("line %d: %s takes a key such as Shift+/ and then the text that shows the plate is open, not %r" % (number, verb, arg[:40]))
+            step["arg"] = arg
+            step["key"], step["label"] = key, label(text, verb, number)
         elif verb == "wait":
             try:
                 seconds = float(arg)
@@ -130,7 +146,7 @@ def parse_steps(text, policy):
                     raise PlayError("line %d: click-text %r is refused before anything is opened: it holds %r (SDLCA_PLAY_CLICKS=%s; the owner changes this in the account's env file)"
                                     % (number, step["arg"], hit, policy["mode"]))
         else:
-            raise PlayError("line %d: %r is not a step (press, free-cursor, wait, click-text, expect-text, expect-gone, expect-name, shot)" % (number, verb[:30]))
+            raise PlayError("line %d: %r is not a step (press, press-to-show, press-to-hide, free-cursor, wait, click-text, expect-text, expect-gone, expect-name, shot)" % (number, verb[:30]))
         steps.append(step)
         if len(steps) > MAX_STEPS:
             raise PlayError("more than %d steps; split the proof in two" % MAX_STEPS)
@@ -179,7 +195,7 @@ def main(argv):
             return 0
         if len(argv) == 2 and argv[1] == "policy":
             policy = policy_from_env(os.environ)
-            print("%s; never: %s" % (policy["mode"], ", ".join(policy["never"]) or "(nothing)"))
+            print("%s; never: %s; controls with a data-sdlca name are judged by %s" % (policy["mode"], ", ".join(policy["never"]) or "(nothing)", "their name" if policy["named"] == "name" else "all their text"))
             return 0
         if len(argv) == 5 and argv[1] == "report":
             with open(argv[2], encoding="utf-8") as handle:

@@ -38,7 +38,7 @@ for step in plan["steps"]:
     if step["verb"] == "shot" and ok:
         with open(os.path.join(folder, "step-%d.png" % step["n"]), "wb") as handle:
             handle.write(b"\211PNG\r\n\032\nstand-in" + b"\0" * 100)
-    if not ok and step["verb"] in ("press", "free-cursor", "click-text", "shot"):
+    if not ok and step["verb"] in ("press", "press-to-show", "press-to-hide", "free-cursor", "click-text", "shot"):
         code = 6
         break
 with open(os.path.join(folder, "report.json"), "w") as handle:

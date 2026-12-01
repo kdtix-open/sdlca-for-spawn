@@ -15,6 +15,8 @@
 <div data-sdlca="tw-prover-row">prover: sdlca_spawn</div>
 <button id="good">&#10003; Good</button><button id="needs">&#9998; Needs work</button>
 <button id="seal" title="Good job, seal it">seal</button>
+<button data-sdlca="tw-card-9" id="row9">#9 assign the bench</button>
+<button data-sdlca="tw-good-btn" id="named-good">named but not safe</button>
 <button data-sdlca="tw-close" id="close">&#10005;</button>
 <div id="state">idle</div>
 <script>
@@ -22,7 +24,8 @@ const state = document.getElementById("state")
 addEventListener("keydown", (e) => parent.dispatchEvent(new KeyboardEvent("keydown", { code: e.code, key: e.key, shiftKey: e.shiftKey }))) // the plate keeps its key working while it has focus
 document.getElementById("close").onclick = () => { parent.document.getElementById("frame").hidden = true }
 document.getElementById("oldest").onclick = () => { state.textContent = "sorted: oldest" }
-for (const id of ["good", "needs", "seal"]) document.getElementById(id).onclick = () => { state.textContent = "CLICKED " + id; parent.sealed = id }
+document.getElementById("row9").onclick = () => { state.textContent = "ROW 9"; parent.picked = "row9" }
+for (const id of ["good", "needs", "seal", "named-good"]) document.getElementById(id).onclick = () => { state.textContent = "CLICKED " + id; parent.sealed = id }
 </script>'></iframe>
 <script>
 const frame = document.getElementById('frame')
