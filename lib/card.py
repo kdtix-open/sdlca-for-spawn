@@ -16,6 +16,7 @@ from home import spawn_home  # noqa: E402
 
 LIMITS = {"step": 120, "eta": 40, "line": 200, "note": 600, "by": 80, "reason": 400, "unblock": 300, "spot_name": 28, "spot_do": 160}
 MAX_STEPS, MAX_MEDIA, MAX_SPOTS = 12, 8, 8
+PIN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._'-]{0,39}$")
 VERDICTS = {"good": "good", "pass": "good", "ok": "good", "sealed": "good", "needs-work": "needs work", "needs": "needs work", "bad": "needs work", "fail": "needs work"}
 WORLD = re.compile(r"^@{1,2}[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
@@ -246,6 +247,9 @@ def run(argv):
                             "`step-done`, or pass --all-done if every one is really finished." % (len(open_steps), "; ".join(open_steps)))
         if steps:
             card["steps"] = [{"t": s["t"], "done": True} for s in steps]  # the whole list, every step done, in the same push as try
+        if card.pop("lamp", None) is not None and "lamp" not in (card.get("note") or "").lower():
+            raise CardError("the lamp was lit for this look, so the note must say it was in the shot (the lamp is evidence gear, not the build); "
+                            "add it to --note, for example \"the lamp was lit for this shot\"")
         card["status"], card["by"] = "try", by
         card.pop("blockedBy", None), card.pop("reason", None), card.pop("unblock", None)
     elif verb == "blocked":
@@ -255,9 +259,39 @@ def run(argv):
             raise CardError("unexpected %s" % extra)
         need_doing(card, "blocked")
         card["status"], card["by"] = "blocked", by
+        card.pop("lamp", None)
         card["reason"] = text(o.get("reason"), "reason", required=True)
         card["blockedBy"] = text(o.get("by", ""), "by")
         card["unblock"] = text(o.get("unblock", ""), "unblock")
+    elif verb == "lamp":
+        # Savi's lamp for a look at an unlit target: a "lamp" in a card push lights a lantern at the pin's aimed point (the board reads it on any
+        # push, whatever the status; the try push puts it away). true, a pin name (read from the card's pins) or a point with a time.
+        o, extra = parse(rest, {"for"})
+        push = bool(o.get("push"))
+        if len(extra) != 1:
+            raise CardError("usage: lamp <pin name | on | x,y,z> [--for <20-600 seconds, with x,y,z>] [--push]")
+        need_doing(card, "lamp")
+        what = extra[0].strip()
+        seconds = None
+        if "for" in o:
+            if not re.fullmatch(r"[0-9]{2,3}", o["for"]) or not 20 <= int(o["for"]) <= 600:
+                raise CardError("--for is a whole number of seconds from 20 to 600")
+            seconds = int(o["for"])
+        if what.lower() in ("on", "true"):
+            lamp = True
+        elif POINT.fullmatch(what):
+            x, y, z = (float(v) for v in what.split(","))
+            lamp = {"x": x, "y": y, "z": z}
+            if seconds:
+                lamp["for"] = seconds
+            seconds = None
+        elif PIN.fullmatch(what):
+            lamp = what
+        else:
+            raise CardError("lamp takes on, the name of one of the card's pins, or a point x,y,z in world metres")
+        if seconds:
+            raise CardError("--for goes with an x,y,z point; on and a pin name use the board's own time")
+        card["lamp"], card["by"] = lamp, by
     elif verb == "proof":
         # A verdict from the card's named prover. The board takes ONLY by, proof, note and media in this file and applies it once, only while
         # the card is Awaiting Proof (try); it must not carry a status. Good needs a picture (media); needs work needs a note.
@@ -280,10 +314,12 @@ def run(argv):
         if media:
             card["media"] = media
     else:
-        raise CardError("unknown verb %r (doing, step-done, try, blocked, proof, show)" % verb)
+        raise CardError("unknown verb %r (doing, step-done, lamp, try, blocked, proof, show)" % verb)
     write_card(card_path(clone, n, make=True), card)
     label = card["status"] if "status" in card else "proof " + card["proof"]
     print("wrote guild-cards/%s.json: %s" % (n, label))
+    if verb == "lamp":
+        print("note: the lantern lights about 6 seconds after the push lands: wait, then look from the pin's stand. Say in the note of your try that the lamp was in the shot.")
     if push:
         git = ["git", "-C", clone]
         env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
