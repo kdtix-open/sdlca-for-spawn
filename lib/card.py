@@ -16,6 +16,7 @@ from home import spawn_home  # noqa: E402
 
 LIMITS = {"step": 120, "eta": 40, "line": 200, "note": 600, "by": 80, "reason": 400, "unblock": 300, "spot_name": 28, "spot_do": 160}
 MAX_STEPS, MAX_MEDIA, MAX_SPOTS = 12, 8, 8
+VERDICTS = {"good": "good", "pass": "good", "ok": "good", "sealed": "good", "needs-work": "needs work", "needs": "needs work", "bad": "needs work", "fail": "needs work"}
 WORLD = re.compile(r"^@{1,2}[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 POINT = re.compile(r"^-?[0-9]{1,3}(\.[0-9]{1,3})?(,-?[0-9]{1,3}(\.[0-9]{1,3})?){2}$")
@@ -257,15 +258,37 @@ def run(argv):
         card["reason"] = text(o.get("reason"), "reason", required=True)
         card["blockedBy"] = text(o.get("by", ""), "by")
         card["unblock"] = text(o.get("unblock", ""), "unblock")
+    elif verb == "proof":
+        # A verdict from the card's named prover. The board takes ONLY by, proof, note and media in this file and applies it once, only while
+        # the card is Awaiting Proof (try); it must not carry a status. Good needs a picture (media); needs work needs a note.
+        o, extra = parse(rest, {"note"}, {"media"})
+        push = bool(o.get("push"))
+        if len(extra) != 1 or extra[0].strip().lower() not in VERDICTS:
+            raise CardError("usage: proof good|needs-work [--note \"<text>\"] [--media <url>]... [--push]")
+        proof = VERDICTS[extra[0].strip().lower()]
+        if card.get("status") != "try":
+            raise CardError("the board takes a verdict only while the card is Awaiting Proof (status try); this card file says %r" % card.get("status"))
+        note = text(o.get("note"), "note", required=(proof == "needs work"))
+        media = o.get("media", [])
+        if len(media) > MAX_MEDIA or any(not MEDIA.fullmatch(m) for m in media):
+            raise CardError("--media takes at most %d links, each /cdn/... or https://..." % MAX_MEDIA)
+        if proof == "good" and not media:
+            raise CardError("a good verdict needs a picture: upload it (sdlca-asset) and pass --media <link>")
+        card = {"by": by, "proof": proof}
+        if note:
+            card["note"] = note
+        if media:
+            card["media"] = media
     else:
-        raise CardError("unknown verb %r (doing, step-done, try, blocked, show)" % verb)
+        raise CardError("unknown verb %r (doing, step-done, try, blocked, proof, show)" % verb)
     write_card(card_path(clone, n, make=True), card)
-    print("wrote guild-cards/%s.json: status %s" % (n, card["status"]))
+    label = card["status"] if "status" in card else "proof " + card["proof"]
+    print("wrote guild-cards/%s.json: %s" % (n, label))
     if push:
         git = ["git", "-C", clone]
         env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
         rel = "guild-cards/%s.json" % n
-        for cmd in (git + ["add", "--", rel], git + ["commit", "-q", "--only", "-m", "card #%s: %s (sdlca-card)" % (n, card["status"]), "--", rel], git + ["push", "-q", "origin", "HEAD"]):
+        for cmd in (git + ["add", "--", rel], git + ["commit", "-q", "--only", "-m", "card #%s: %s (sdlca-card)" % (n, label), "--", rel], git + ["push", "-q", "origin", "HEAD"]):
             done = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=120)
             if done.returncode != 0 and cmd[3] != "commit":
                 raise CardError("git %s failed: %s" % (cmd[3], (done.stderr or done.stdout).strip()[:300]))

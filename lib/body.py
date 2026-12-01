@@ -656,6 +656,9 @@ def require_agent(me):
 def show_agent(me, account):
     handle = clean(me.get("handle") or "?", 80)
     name = clean(me.get("name") or "", 60)
+    if os.environ.get("SDLCA_ASSET_MODE"):  # an upload has nothing to do with the agent's body, so it says only who is uploading
+        say("sdlca-asset: account %s is the agent %s%s" % (account, handle, (' (shown as "%s")' % name) if name else ""))
+        return
     say("%s: account %s is the agent %s%s" % (PROG, account, handle, (' (shown as "%s")' % name) if name else ""))
     person = me.get("linkedTo")
     paid_by = dig(me, "budget", "paidBy")
@@ -1179,6 +1182,10 @@ def run(argv, env):
 
     if not opts.apply:
         say()
+        if os.environ.get("SDLCA_ASSET_MODE"):  # sdlca-asset has no --apply: leaving out --dry-run is what does it
+            say("This was a dry run: nothing was uploaded (the tool only read from Spawn).")
+            say("Run it again without --dry-run to upload.")
+            return 0
         say("This was a dry run: nothing was uploaded, made or changed (the tool only read from Spawn).")
         say("Add --apply to do it.")
         return 0

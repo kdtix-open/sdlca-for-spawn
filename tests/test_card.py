@@ -62,6 +62,53 @@ class CardTests(unittest.TestCase):
         for verb in (("blocked", "--reason", "x"), ("step-done", "look")):
             self.assertEqual(self.card("45", *verb).returncode, 1)
 
+    def awaiting_proof(self):
+        self.start()
+        self.assertEqual(self.card("45", "try", "--line", "x", "--all-done").returncode, 0)
+
+    def test_a_good_verdict_holds_only_by_proof_note_and_media_and_needs_a_picture(self):
+        self.awaiting_proof()
+        refused = self.card("45", "proof", "good", "--note", "ok")
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("needs a picture", refused.stderr)
+        self.assertEqual(self.read()["status"], "try", "a refused verdict changes nothing")
+        done = self.card("45", "proof", "good", "--note", "all there", "--media", "/cdn/a.png", "--media", "https://example.com/b.png")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.read(), {"by": "@@alice_helper", "proof": "good", "note": "all there", "media": ["/cdn/a.png", "https://example.com/b.png"]})
+        self.assertNotIn("status", self.read())
+
+    def test_needs_work_needs_a_note_and_the_words_are_normalized(self):
+        self.awaiting_proof()
+        self.assertEqual(self.card("45", "proof", "needs-work").returncode, 1)
+        self.assertEqual(self.card("45", "proof", "fail", "--note", "the prover row is missing").returncode, 0)
+        self.assertEqual(self.read(), {"by": "@@alice_helper", "proof": "needs work", "note": "the prover row is missing"})
+
+    def test_a_verdict_is_refused_unless_the_card_is_awaiting_proof(self):
+        for args in (("proof", "good", "--media", "/cdn/a.png"),):
+            self.assertEqual(self.card("45", *args).returncode, 1)  # no card file at all
+        self.start()
+        refused = self.card("45", "proof", "good", "--media", "/cdn/a.png")
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("Awaiting Proof", refused.stderr)
+        self.assertEqual(self.read()["status"], "doing")
+
+    def test_a_verdict_refuses_odd_input(self):
+        self.awaiting_proof()
+        for args in (("proof",), ("proof", "maybe"), ("proof", "good", "--media", "http://x.example/a"), ("proof", "good", "--media", "/cdn/a b"),
+                     ("proof", "needs-work", "--note", "n" * 601), ("proof", "good", "--status", "done"),
+                     ("proof", "good", "--media", "/cdn/1.png", "--media", "/cdn/2.png", "--media", "/cdn/3.png", "--media", "/cdn/4.png", "--media", "/cdn/5.png",
+                      "--media", "/cdn/6.png", "--media", "/cdn/7.png", "--media", "/cdn/8.png", "--media", "/cdn/9.png")):
+            self.assertEqual(self.card("45", *args).returncode, 1, args)
+        self.assertEqual(self.read()["status"], "try")
+
+    def test_a_verdict_can_be_pushed_and_says_so_in_the_commit(self):
+        self.awaiting_proof()
+        done = self.card("45", "proof", "good", "--media", "/cdn/a.png", "--push")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        log = subprocess.run(["git", "--git-dir", self.remote, "log", "--format=%s", "-1", "main"], capture_output=True, text=True).stdout
+        self.assertIn("card #45: proof good (sdlca-card)", log)
+
+
     def test_the_whole_lesson_order(self):
         self.start()
         self.assertEqual(self.card("45", "step-done", "move bench").returncode, 0)
