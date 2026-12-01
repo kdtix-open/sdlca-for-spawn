@@ -49,6 +49,19 @@ class PlayTests(unittest.TestCase):
         self.assertIsNone(play.refused_by_latch({"mode": "any", "never": ["good"]}, "Good"))
         self.assertIn("none", play.refused_by_latch({"mode": "none", "never": []}, "oldest"))
 
+    def test_a_control_with_a_world_given_name_is_judged_by_the_name(self):
+        row = "#9 assign the bench"
+        self.assertIsNone(play.refused_by_latch(self.guarded, row, name="tw-card-9"))
+        self.assertEqual(play.refused_by_latch(self.guarded, "x", name="tw-good-btn"), "good")  # hyphens read as spaces: the name is still screened
+        self.assertEqual(play.refused_by_latch(self.guarded, "x", name="tw_swap_prover"), "swap prover")
+        self.assertEqual(play.refused_by_latch(self.guarded, row), "assign")  # no name: all the text counts
+        text_mode = play.policy_from_env({"SDLCA_PLAY_NAMED": "text"})
+        self.assertEqual(text_mode["named"], "text")
+        self.assertEqual(play.refused_by_latch(text_mode, row, name="tw-card-9"), "assign")
+        for odd in ("", "name", "NAME", "anything", "true"):
+            self.assertEqual(play.policy_from_env({"SDLCA_PLAY_NAMED": odd})["named"], "name", odd)  # only text switches it, and name is the default
+        self.assertEqual(play.policy_from_env({})["named"], "name")
+
     def test_a_good_file_is_parsed_in_order(self):
         steps = self.steps("# a plate\n\n" + GOOD)
         self.assertEqual([s["verb"] for s in steps], ["press", "expect-text", "click-text", "shot", "press", "expect-gone"])
@@ -57,6 +70,14 @@ class PlayTests(unittest.TestCase):
 
     def test_only_the_listed_verbs_exist_and_nothing_types(self):
         for line in ("type hello", "goto https://example.com", "eval 1", "click 10,20", "press", "shot now", "free-cursor now", "click-text", "wait soon", "wait 0", "wait 11"):
+            with self.assertRaises(play.PlayError, msg=line):
+                self.steps(line)
+
+    def test_press_to_show_and_hide_take_a_key_and_the_text_that_shows_the_state(self):
+        steps = self.steps("press-to-show Shift+/ walk again\npress-to-hide Shift+/ walk again")
+        self.assertEqual((steps[0]["key"], steps[0]["label"]), ("Shift+/", "walk again"))
+        self.assertEqual(steps[1]["verb"], "press-to-hide")
+        for line in ("press-to-show", "press-to-show Shift+/", "press-to-show Control+w walk again", "press-to-hide walk again", "press-to-show Shift+/ " + "x" * 81):
             with self.assertRaises(play.PlayError, msg=line):
                 self.steps(line)
 
