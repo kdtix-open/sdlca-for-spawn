@@ -142,6 +142,20 @@ class PlayTests(unittest.TestCase):
         self.assertEqual(plan["policy"]["mode"], "none")
         self.assertEqual(len(plan["steps"]), 2)
 
+    def test_the_cli_report_says_whether_the_page_settled(self):
+        plan = {"steps": self.steps("shot"), "policy": self.guarded}
+        for settle, words in (({"settled": True, "ms": 2400}, "the page was drawing quickly after 2 s"), ({"settled": False, "ms": 90000}, "still drawing slowly after 90 s")):
+            paths = []
+            for name, data in (("plan.json", plan), ("report.json", {"steps": [{"n": 1, "verb": "shot", "ok": True, "detail": ""}], "settle": settle})):
+                path = os.path.join(self.tmp, name)
+                with open(path, "w") as handle:
+                    json.dump(data, handle)
+                paths.append(path)
+            out = helpers.run(["python3", "-I", "-B", os.path.join(helpers.ROOT, "lib", "play.py"), "report", paths[0], paths[1], "/tmp/p.png"], env={}, timeout=30)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertTrue(out.stdout.startswith(words[:20]) or words in out.stdout.splitlines()[0], out.stdout)
+            self.assertIn(words, out.stdout.splitlines()[0])
+
     def test_the_report_has_a_line_per_step_and_says_when_one_failed(self):
         plan = {"steps": self.steps(GOOD), "policy": self.guarded}
         report = {"steps": [{"n": i, "verb": s["verb"], "ok": True, "detail": ""} for i, s in enumerate(plan["steps"], 1)]}

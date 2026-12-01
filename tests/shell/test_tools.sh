@@ -1030,6 +1030,7 @@ printf 'press Shift+/\nexpect-text Try Walk\nclick-text oldest\nshot\npress Shif
 : > "$SHIM_LOG"
 look @alice/game-1 "$TMP/pl.png" --steps "$TMP/steps.txt" > "$TMP/pl.out" 2> "$TMP/pl.err"; check "--steps runs on the resident body" test $? -eq 0
 check "  each step is reported" grep -q 'step 1 press Shift+/: ok' "$TMP/pl.out"
+check "  and the page's state before the first step is said" grep -q "the page was drawing quickly after 2 s" "$TMP/pl.out"
 check "  a picture is placed for each shot step" test -f "$TMP/pl-4.png" -a -f "$TMP/pl-6.png"
 check "  and none at the plain name" test ! -e "$TMP/pl.png"
 check "  it did not join, and did not make the body leave" bash -c "! grep -q 'client join\|client leave' '$SHIM_LOG'"
@@ -1040,6 +1041,8 @@ check "  and the runner was not started" bash -c "! grep -q 'steps.mjs' '$SHIM_L
 SHIM_STEPS_FAIL=3 look @alice/game-1 "$TMP/pl2.png" --steps "$TMP/steps.txt" > "$TMP/pl.out" 2>&1; rc=$?
 check "a failed step exits 6" test "$rc" -eq 6
 check "  and says which one" grep -q 'step 3 click-text oldest: FAILED' "$TMP/pl.out"
+SHIM_STEPS_SLOW=1 look @alice/game-1 "$TMP/pl9.png" --steps "$TMP/steps.txt" > "$TMP/pl.out" 2>&1
+check "a page that never settled is said plainly, and the run still goes on" grep -q "still drawing slowly after 90 s" "$TMP/pl.out"
 printf 'press Shift+/\nclick-text Needs work\nshot\n' > "$TMP/never.txt"
 : > "$SHIM_LOG"
 look @alice/game-1 "$TMP/pl3.png" --steps "$TMP/never.txt" > "$TMP/pl.out" 2>&1; check "guarded (the default): a click on a never-list control is refused before anything opens" test $? -ne 0
