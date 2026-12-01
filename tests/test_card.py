@@ -109,6 +109,39 @@ class CardTests(unittest.TestCase):
         self.assertIn("card #45: proof good (sdlca-card)", log)
 
 
+    def test_a_lamp_is_written_into_the_doing_card_and_the_try_push_puts_it_away_if_the_note_says_so(self):
+        self.start()
+        for what, expected in (("on", True), ("true", True), ("outside tree", "outside tree"), ("1.5,24,-3.25", {"x": 1.5, "y": 24.0, "z": -3.25})):
+            done = self.card("45", "lamp", what)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(self.read()["lamp"], expected)
+            self.assertEqual(self.read()["status"], "doing")
+            self.assertIn("wait", done.stdout)
+        self.assertEqual(self.card("45", "lamp", "1,2,3", "--for", "120").returncode, 0)
+        self.assertEqual(self.read()["lamp"], {"x": 1.0, "y": 2.0, "z": 3.0, "for": 120})
+        refused = self.card("45", "try", "--line", "x", "--all-done", "--note", "I saw the tree")
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("lamp was lit", refused.stderr)
+        self.assertIn("lamp", self.read(), "a refused try changes nothing")
+        done = self.card("45", "try", "--line", "x", "--all-done", "--note", "the lamp was lit for this shot; I saw the tree")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("lamp", self.read())
+
+    def test_a_lamp_is_refused_unless_doing_and_with_odd_input(self):
+        self.assertEqual(self.card("45", "lamp", "on").returncode, 1)  # no card yet: push doing first
+        self.start()
+        for args in (("lamp",), ("lamp", "a;b"), ("lamp", "x" * 41), ("lamp", "1,2"), ("lamp", "on", "--for", "10"), ("lamp", "on", "--for", "601"),
+                     ("lamp", "on", "--for", "60"), ("lamp", "outside tree", "--for", "60"), ("lamp", "1,2,3", "--for", "abc"), ("lamp", "on", "--status", "done")):
+            self.assertEqual(self.card("45", *args).returncode, 1, args)
+        self.assertNotIn("lamp", self.read())
+
+    def test_blocked_puts_the_lamp_away(self):
+        self.start()
+        self.assertEqual(self.card("45", "lamp", "on").returncode, 0)
+        self.assertEqual(self.card("45", "blocked", "--reason", "too dark").returncode, 0)
+        self.assertNotIn("lamp", self.read())
+
+
     def test_the_whole_lesson_order(self):
         self.start()
         self.assertEqual(self.card("45", "step-done", "move bench").returncode, 0)

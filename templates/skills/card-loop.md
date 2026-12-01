@@ -13,6 +13,7 @@ the world's guide (SDLCA_WORLD_GUIDES), not from the kit. This outline is only t
 ## Moving the card (Guildwork cards): use sdlca-card, never hand-written JSON
 - First, before building: `sdlca-card <account> <@owner/world> <n> doing --step "..." --step "..." --eta "~10 min" --push`.
 - Each finished step: `... step-done "<step>" --push`. Done and looked at: `... try --line "..." --note "..." --spot-file guild-cards/<n>.spot.json --push`.
+- Too dark to see the target: `... lamp <pin name | on | x,y,z> --push` while the card is `doing` lights Savi's lantern at the pin's aimed point (use the pin's own name from the card, not a point you worked out). Wait about 6 seconds after the push, then look from the pin's stand. Your `try` note must say the lamp was in the shot (the lamp is evidence gear, not the build); the tool refuses a `try` that does not, and the `try` push puts the lantern away.
 - Show the look: `sdlca-asset <account> <@owner/world> /tmp/<name>.png` prints a `/cdn/` link (a picture under /tmp, at most 4 MB); add `--media <link>` to the `try`. The board shows links, never files in the world.
 - Stuck: `... blocked --by "..." --reason "..." --unblock "..." --push`; push `doing` again when free.
 - The tool refuses `try` or `blocked` unless the card file already says `doing`, and refuses text over the board's limits.
@@ -24,8 +25,3 @@ The job board's bell (the owner presses it) sends one chat line, from the owner'
 - The call takes the world's APP id, never its world id. They are two different UUIDs that look alike. Use only the card's `ask.appId` (or the app id the card's note gives). If the card has none, push `blocked` with the reason "need app id" and the unblock "ask that world's Savi for its app id (the number after `app` on its world line)". Do not guess, and do not use a world id.
 - Make the call once: `<kit>/bin/sdlca-crew <account> ask <appId>` when that tool is allowed, else `<kit>/bin/sdlca-api POST /api/games/<appId>/crew/ask`. Spawn answers `status: requested`. Put only that status in the card note.
 - On an error, push `blocked` with what came back and do not retry. Never approve, accept or invite anything: the world's creator approves.
-
-## When you are the card's prover
-- Only when the card names you its prover (the board's prover row, and a note from the owner that says so). The card must be Awaiting Proof (`try`); the tool refuses anything else.
-- Look at the thing the way a player would, then give the verdict through the card file, never by pressing Good or Needs work on the board: `sdlca-card <account> <@owner/world> <n> proof good --note "..." --media <link> --push`, or `... proof needs-work --note "<what is wrong>" --push`. A good verdict needs a picture (`sdlca-asset`, then `--media`); needs work needs a note.
-- The board applies a verdict once, so be sure before you push it. Good seals the card and pays the prover's share once.
