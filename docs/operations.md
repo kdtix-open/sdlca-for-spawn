@@ -24,7 +24,7 @@ Each account has its own systemd user service, named `sdlca-listener@<account>.s
 | Run the daily housekeeping now | `bin/sdlca-maint --dry-run`, then `bin/sdlca-maint` |
 | Check that a look has what it needs | `bin/sdlca-look --check alice` (see [A look does not work](#a-look-does-not-work)) |
 | Show where the last turns spent their time | `bin/sdlca-trace alice --last 5` (see [Observability](observability.md)) |
-| Keep the agent's body in a world, or end it | Send `/spawn` or `/leave` in that world's chat, as the owner (see [Looking at a world](looking-at-a-world.md)) |
+| Keep the agent's body in a world, or end it | Send `/spawn`, `/spawn near me` (the body stands next to you) or `/leave` in that world's chat, as the owner (see [Looking at a world](looking-at-a-world.md)) |
 | Check that lingering is on | `loginctl show-user "$USER" --property=Linger` |
 
 A restart or stop ends a turn that is running at that moment. See [Restart and upgrade](#restart-and-upgrade).

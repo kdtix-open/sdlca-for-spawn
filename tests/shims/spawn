@@ -25,6 +25,8 @@
 #   SHIM_BROWSER_IGNORE_TERM=1    the stand-in browser ignores SIGTERM, so only SIGKILL stops it
 #   SHIM_LEAVE_STOPS_BROWSER=1    `leave` stops the stand-in browser, as a client that closes its own browser would
 #   SHIM_LEAVE_HANG=<seconds>     `leave` hangs that long
+#   SHIM_PLAYERS=<file>           what `client players` prints; `client exec` remembers the place it stands the body (x: .., y: .., z: ..) and
+#                                 `client where` says it (the arrival point 104.5, 21.5, 30.7 until then)
 # Like the real client (a script that bun runs), the shim loads ./bunfig.toml and ./.env from the folder it starts in: when either is
 # there it writes $SHIM_OUT/loaded-from-cwd. It also logs "SPAWN-CWD: <the folder it started in>" for `client` calls. The tests of
 # sdlca-look use both to show that the tool never starts the client in the caller's folder.
@@ -81,6 +83,22 @@ time.sleep(600)' ${SHIM_BROWSER_IGNORE_TERM:+ignore-term} > "$pids" 2> /dev/null
           [ -z "${SHIM_JOIN_SECOND_PORT:-}" ] || echo "  page : http://127.0.0.1:$SHIM_JOIN_SECOND_PORT (shim)"
         fi
         [ -z "${SHIM_JOIN_LINGER:-}" ] || exec sleep "$SHIM_JOIN_LINGER"
+        ;;
+      players) # the player list: a file of the client's own lines (SHIM_PLAYERS), as the real client prints them
+        [ -z "${SHIM_PLAYERS:-}" ] || cat "$SHIM_PLAYERS"
+        ;;
+      exec) # a run that stands the body: remember where (x: .., y: .., z: ..) so that `where` can say so
+        src="" prev=""
+        for a in "$@"; do [ "$prev" = -e ] && src="$a"; prev="$a"; done
+        if [[ "$src" =~ x:\ (-?[0-9.]+),\ y:\ (-?[0-9.]+),\ z:\ (-?[0-9.]+) ]] && [ -n "${SHIM_OUT:-}" ]; then
+          printf '%s %s %s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" > "$SHIM_OUT/body.pos"
+        fi
+        ;;
+      where) # the body's position as the sim reports it: where `exec` last stood it, else the arrival point
+        pos="104.5 21.5 30.7"
+        [ ! -s "${SHIM_OUT:-/nonexistent}/body.pos" ] || pos="$(cat "$SHIM_OUT/body.pos")"
+        read -r px py pz <<< "$pos"
+        printf 'position: (%s, %s, %s)  world: w  place: main\n' "$px" "$py" "$pz"
         ;;
       leave)
         [ -z "${SHIM_LEAVE_HANG:-}" ] || sleep "$SHIM_LEAVE_HANG"

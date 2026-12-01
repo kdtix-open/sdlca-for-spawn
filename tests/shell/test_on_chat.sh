@@ -934,6 +934,32 @@ check "the body joined" grep -q "PRESENCE joined @alice/game-1" "$ACC/handler.lo
 check "and the agent ran as well" test -e "$SHIM_OUT/agent-ran"
 teardown
 
+echo "/spawn near me joins, then stands the body next to the sender, with no agent turn"
+setup
+with_agent 'echo ran > "$SHIM_OUT/agent-ran"'
+cat > "$TMP/players.txt" << 'PLAYERS'
+       (-0.6, 23.6, -9.2)      player/c_actor:pa_1  “alice”
+  you  (104.5, 21.5, 30.7)     player/c_actor:pa_2  “sdlca”
+  in the room with you: alice (@alice)
+PLAYERS
+export SHIM_PLAYERS="$TMP/players.txt" SDLCA_NEAR_SETTLE=0
+TEXT="/spawn near me"; run "$(event chat_mention @alice ',"relatedGameId":"app-111"')"; unset TEXT
+check "the body joined for the default time" grep -q "PRESENCE joined @alice/game-1 for 3600 seconds" "$ACC/handler.log"
+check "no agent turn ran" test ! -e "$SHIM_OUT/agent-ran"
+check "the client was asked to stand the body, once" bash -c "test \"\$(grep -c 'client exec' '$SHIM_LOG')\" -ge 1"
+check "the log says where the body stands next to the sender" grep -q "PRESENCE near @alice: stood at 0.9, 23.6, -9.2" "$ACC/handler.log"
+check "  and nothing the client printed (entity ids) is in the log" bash -c "! grep -q 'player/c_actor' '$ACC/handler.log'"
+: > "$ACC/handler.log"; : > "$SHIM_LOG"; rm -f "$SHIM_OUT/body.pos"
+printf '       (9.0, 23.6, 9.0)  player/c_actor:pa_3  “carol”\n  you  (104.5, 21.5, 30.7)  player/c_actor:pa_2  “sdlca”\n' > "$TMP/players.txt"
+TEXT="/spawn ttl 600 near me"; run "$(event chat_mention @alice ',"relatedGameId":"app-111"')"; unset TEXT
+check "with a time too: the body joined for 600 seconds" grep -q -E "client join @alice/game-1 .*--ttl 600" "$SHIM_LOG"
+check "when the sender is not in the player list it says so, and does not move the body" grep -q "PRESENCE near me: alice is not in the player list" "$ACC/handler.log"
+check "  and no stand was asked for" bash -c "! grep -q 'client exec' '$SHIM_LOG'"
+: > "$SHIM_LOG"
+TEXT="/spawn near me"; run "$(event chat_mention @carol ',"relatedGameId":"app-111"')"; unset TEXT
+check "a stranger's /spawn near me does not join" bash -c "! grep -q 'client join' '$SHIM_LOG'"
+teardown
+
 echo "each world keeps its own ledger in its clone, ignored by git, and the standing notes are in the prompt"
 setup
 printf 'MY STANDING NOTE\n' > "$SDLCA_SPAWN_HOME/AGENTS.md"

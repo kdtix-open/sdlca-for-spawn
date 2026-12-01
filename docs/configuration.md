@@ -102,7 +102,7 @@ It does not inherit the event JSON (`SPAWN_EVENT`, and the kit's own copy is not
 
 ### Variables the kit sets for itself
 
-These appear in the code and are not settings. Do not put them in an account env file. `SDLCA_TRACE_FILE` is set by `sdlca-look` for `lib/shot.mjs`, so the picture steps go to the same `trace.jsonl`. `SDLCA_ASSET_MODE` is set by `sdlca-asset` so `lib/body.py` allows only the file carry in an agent turn. `SDLCA_ALLOW_FILE_ORIGIN=1` lets a test use a `file://` origin: it is for the tests only, and it would let a token go to a local file, so never set it in a real account.
+These appear in the code and are not settings. Do not put them in an account env file. `SDLCA_TRACE_FILE` is set by `sdlca-look` for `lib/shot.mjs`, so the picture steps go to the same `trace.jsonl`. `SDLCA_ASSET_MODE` is set by `sdlca-asset` so `lib/body.py` allows only the file carry in an agent turn. `SDLCA_ALLOW_FILE_ORIGIN=1` lets a test use a `file://` origin: it is for the tests only, and it would let a token go to a local file, so never set it in a real account. `SDLCA_NEAR_SETTLE` is the seconds `lib/near.py` waits after it stands the body before it reads the position back (1.5 by default); the tests set it to 0.
 
 ## Files in the runtime home
 
