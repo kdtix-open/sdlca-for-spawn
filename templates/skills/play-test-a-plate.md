@@ -1,0 +1,10 @@
+# Skill: play-test a HUD plate like a player
+
+Use this when a card asks you to proof a HUD plate (a Try Walk, a job board, any panel a key opens) by looking at it as a player would, not by reading its code.
+
+1. The resident body must be in the world (the owner sends `/spawn`). Steps never join cold: with no body, say so and push `blocked` ("send /spawn").
+2. Write a short step file under `/tmp` with the Write tool, one step per line (`#` starts a comment). The verbs, and nothing else: `press <key>`, `free-cursor`, `wait <seconds>`, `click-text <label>`, `expect-text <label>`, `expect-gone <label>`, `expect-name <name>`, `shot`. Use the plate's own key (the world's guide gives it), for example `press Shift+/`.
+3. Run `sdlca-look <account> <@owner/world> /tmp/<card>-<n>.png --steps /tmp/<card>-<n>.steps` with a NEW picture name. The pictures are `/tmp/<card>-<n>-<step>.png`. Read the ones that matter with the Read tool. Exit status 6 means a step failed: report which.
+4. Check more than "it opens": the parts the card names are on screen, one safe click changes what it should, and the key closes it again. Use `expect-` steps for that, and pictures for what words cannot say.
+5. Never click the controls that seal, send back or pay a card (Good, Needs work, swap or add prover, assign, reopen, send). The tool refuses them by default and says so; do not look for another label that reaches the same button. If the owner has switched the latch off for a test card, say so in your report.
+6. Report as a look does: what you saw (SAW), what you could not tell, what you did not look at, and the step lines. Give a verdict through the card file only when you are the card's named prover: `sdlca-card ... proof good --media <link>` after `sdlca-asset` for the picture.

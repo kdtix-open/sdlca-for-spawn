@@ -1025,6 +1025,38 @@ check "  it did not join" bash -c "! grep -q 'client join' '$SHIM_LOG'"
 check "  it did not make the resident body leave" bash -c "! grep -q 'client leave' '$SHIM_LOG'"
 check "  the screenshot tool was told the resident page and body, and a short wait (the world is already drawn)" grep -Eq "^BUN: .*/shot\.png 2 - - sdlca-presence - - 0 0\$" "$SHIM_LOG"
 check "  the record is still there" test -e "$ACC/eye.json"
+echo "  --steps plays a script on the resident body, never joins cold, and the click latch is the owner's"
+printf 'press Shift+/\nexpect-text Try Walk\nclick-text oldest\nshot\npress Shift+/\nshot\n' > "$TMP/steps.txt"
+: > "$SHIM_LOG"
+look @alice/game-1 "$TMP/pl.png" --steps "$TMP/steps.txt" > "$TMP/pl.out" 2> "$TMP/pl.err"; check "--steps runs on the resident body" test $? -eq 0
+check "  each step is reported" grep -q 'step 1 press Shift+/: ok' "$TMP/pl.out"
+check "  a picture is placed for each shot step" test -f "$TMP/pl-4.png" -a -f "$TMP/pl-6.png"
+check "  and none at the plain name" test ! -e "$TMP/pl.png"
+check "  it did not join, and did not make the body leave" bash -c "! grep -q 'client join\|client leave' '$SHIM_LOG'"
+check "  the runner got the resident page and the checked plan" grep -Eq "^BUN: .*/steps\.mjs http://127\.0\.0\.1:$EYE_PORT .*/plan\.json " "$SHIM_LOG"
+: > "$SHIM_LOG"
+look @alice/game-1 "$TMP/pl.png" --steps "$TMP/steps.txt" > /dev/null 2>&1; check "a picture name that exists already is refused" test $? -ne 0
+check "  and the runner was not started" bash -c "! grep -q 'steps.mjs' '$SHIM_LOG'"
+SHIM_STEPS_FAIL=3 look @alice/game-1 "$TMP/pl2.png" --steps "$TMP/steps.txt" > "$TMP/pl.out" 2>&1; rc=$?
+check "a failed step exits 6" test "$rc" -eq 6
+check "  and says which one" grep -q 'step 3 click-text oldest: FAILED' "$TMP/pl.out"
+printf 'press Shift+/\nclick-text Needs work\nshot\n' > "$TMP/never.txt"
+: > "$SHIM_LOG"
+look @alice/game-1 "$TMP/pl3.png" --steps "$TMP/never.txt" > "$TMP/pl.out" 2>&1; check "guarded (the default): a click on a never-list control is refused before anything opens" test $? -ne 0
+check "  and says so" grep -q 'refused before anything is opened' "$TMP/pl.out"
+check "  the runner was not started" bash -c "! grep -q 'steps.mjs' '$SHIM_LOG'"
+SDLCA_PLAY_CLICKS=any look @alice/game-1 "$TMP/pl4.png" --steps "$TMP/never.txt" > /dev/null 2>&1; check "a latch value that came in with the environment is dropped" test $? -ne 0
+printf 'SDLCA_PLAY_CLICKS=any\n' >> "$ACC/env"
+look @alice/game-1 "$TMP/pl5.png" --steps "$TMP/never.txt" > /dev/null 2>&1; check "the env file can turn the latch off: any" test $? -eq 0
+sed -i '$d' "$ACC/env"
+printf 'SDLCA_PLAY_CLICKS=none\n' >> "$ACC/env"
+look @alice/game-1 "$TMP/pl6.png" --steps "$TMP/steps.txt" > /dev/null 2>&1; check "none: any click step is refused" test $? -ne 0
+sed -i '$d' "$ACC/env"
+look @alice/game-1 "$TMP/pl7.png" --steps "$TMP/steps.txt" --at 1,2,3 > /dev/null 2>&1; check "--steps does not combine with --at" test $? -ne 0
+write_eye @alice/game-1 600 1
+look @alice/game-1 "$TMP/pl8.png" --steps "$TMP/steps.txt" > "$TMP/pl.out" 2>&1; rc=$?
+check "without a usable resident body it refuses, and does not join cold" bash -c "test $rc -ne 0 && ! grep -q 'client join' '$SHIM_LOG' && grep -q 'send /spawn' '$TMP/pl.out'"
+write_eye @alice/game-1 600 "$EYE_PORT"
 for case in "expired:@alice/game-1:10:$EYE_PORT:expiring" "another world:@alice/game-2:600:$EYE_PORT:world" "nothing listening:@alice/game-1:600:1:no_answer"; do
   IFS=: read -r label world secs port reason <<< "$case"
   write_eye "$world" "$secs" "$port"

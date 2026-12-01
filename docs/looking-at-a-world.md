@@ -87,6 +87,31 @@ The dry run only reads from Spawn and says what it would do. The real run upload
 - An agent may run it for its own account only. It never changes a body: `sdlca-body` stays closed to agents.
 - To let the agent run it, add `"Bash($SDLCA_CODE_DIR/bin/sdlca-asset *)"` to `SDLCA_AGENT_CMD`.
 
+### Proofing a plate like a player
+
+A HUD plate is plain HTML over the 3D view, opened with a key and used with clicks. `sdlca-look <account> <@owner/world> /tmp/<name>.png --steps <file>` plays a short script on the resident body's page the way a player would, and reports what happened with pictures. It needs the resident body (send `/spawn` first), never joins cold, and does not combine with `--at`, `--spot` or the aim options. The step file is one step per line, and `#` starts a comment:
+
+```
+# open Try Walk, find the prover row, sort, close it again
+press Shift+/
+wait 1
+expect-text Try Walk
+expect-name tw-prover-row
+shot
+click-text oldest
+expect-text oldest
+shot
+press Shift+/
+expect-gone Try Walk
+```
+
+- **The verbs, and nothing else:** `press <key>`, `free-cursor`, `wait <seconds>`, `click-text <label>`, `expect-text <label>`, `expect-gone <label>`, `expect-name <name>` and `shot`. A key is one key such as `Shift+/`, `P`, `Escape` or `F2`; only Shift and Alt may be combined with it. There is no step that types text, so nothing can be written into a chat box.
+- **Pictures** are `<name>-<step number>.png` (for `/tmp/p.png`, step 5 is `/tmp/p-5.png`), each a new file under the same rules as a look. The report prints one line per step, and the exit status is 6 when a step failed. A failed `expect-` is a result: the run goes on. A failed `press`, `click-text` or `shot` stops the run, because what follows would be about a page that did not do what the step said.
+- **A click needs a free cursor.** Under the pointer lock a click is the game's click, so a click step lets go of the lock first (`free-cursor` does it alone). Esc is Spawn's own key and releases the lock in a real browser, but this tool uses the lock call directly.
+- **`click-text` finds one visible control** whose text, title, aria-label or `data-sdlca` name is the label (an exact match first). Two controls that match are an error, and the step must say which. A world's builders can add stable `data-sdlca` names to the controls a proof uses, so a renamed label does not break it.
+- **The click latch is the owner's switch.** By default (`SDLCA_PLAY_CLICKS=guarded`) the tool will not click a control that says Good, Needs work, swap, add or remove prover, assign, reopen, send or pin here: those seal or send back a card, pay someone or post in someone's name. It checks the label before it opens anything, and again against the control it really found. The three settings are in [the account env table](configuration.md#environment-variables) and only the account's env file can set them: a value placed in front of the command is dropped. `any` turns the latch off, `none` forbids every click, and `SDLCA_PLAY_ALLOW_CLICK=good,needs work` takes words off the list for one account (for a test card). `sdlca-doctor` shows the mode.
+- **Tested** against a small local page in a real Chromium (`bun tests/browser/run.mjs`, by hand, not in CI) and against stand-ins in the shell tests, and not yet in a real world.
+
 ## What is not built yet
 
 A face for the agent (a small picture, which Spawn's API lets an agent set) is planned. See the [roadmap](community/roadmap.md).
