@@ -46,20 +46,23 @@ def decide(event, clone, me, env=None):
             roles = {}
     who = card.person(me)
     card_label = "#" + number.group(1) if number else "no card"
+    # The header can only CONTRADICT a tag about a role it actually names: a header with no prover line says nothing about the prover, and an
+    # old-format header (no holder or prover line) must never turn a tagged ping into a notice.
     if who and roles.get("prover") == who and roles.get("holder") != who:
         return "prover", "the header of %s names you its prover%s" % (card_label, "" if hint in (None, "prover") else " (the tag said %s; the header wins)" % tag)
     if who and roles.get("holder") == who:
         if hint == "crew":
             return "holder", "the header of %s names you its holder, so a [takeover] tag is only a hint (the header wins)" % card_label
         return "holder", "the header of %s names you its holder%s" % (card_label, "" if hint in (None, "holder") else " (the tag said %s; the header wins)" % tag)
-    if roles.get("holder") or roles.get("prover"):
-        if tag:
-            return "crew", "the header of %s names others (holder %s, prover %s), so this ping is a notice and not your card" % (
-                card_label, roles.get("holder") or "?", roles.get("prover") or "nobody")
-        return None, "the header of %s names others, and there is no tag" % card_label
-    if hint:
-        return hint, "the tag [%s] only (a hint: no header for %s could be read)" % (tag, card_label)
-    return None, "no tag and no card header"
+    if not hint:
+        return None, "no tag, and the header of %s does not name you" % card_label if number else "no tag and no card header"
+    if hint == "prover" and "prover" in roles:  # the header names a prover, and it is not you
+        return "crew", "the header of %s names %s as its prover, not you, so this ping is a notice and not your card" % (card_label, roles["prover"])
+    if hint == "holder" and "holder" in roles:  # the header names a holder, and it is not you
+        return "crew", "the header of %s names %s as its holder, not you, so this ping is a notice and not your card" % (card_label, roles["holder"])
+    if hint == "crew":  # [takeover]: a card was moved away from you, and the header does not name you its holder
+        return "crew", "the [%s] tag says a card was moved away from you, and the header of %s does not name you its holder" % (tag, card_label)
+    return hint, "the tag [%s] only (a hint: the header of %s does not say otherwise)" % (tag, card_label)
 
 
 def load(name, code_dir):
