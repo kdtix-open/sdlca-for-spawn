@@ -1,0 +1,7 @@
+# Open a plate, check that it opened, take a picture, close it, check that it is gone.
+# The key (Shift+/) and the text that only the open plate shows (walk again) are one world's: take yours from the world's guide.
+# press-to-show presses the key only if the plate is shut, so this works whatever state the last run left behind.
+press-to-show Shift+/ walk again
+shot
+press-to-hide Shift+/ walk again
+expect-gone walk again

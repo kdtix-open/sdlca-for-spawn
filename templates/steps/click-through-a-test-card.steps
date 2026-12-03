@@ -1,0 +1,13 @@
+# Press a button that the click latch refuses by default (Needs work), on a TEST card only.
+# It runs only when the owner has taken the word off the never list for this account, in the account's env file, for the test:
+#   SDLCA_PLAY_ALLOW_CLICK='needs work'
+# The tool cannot tell which card is open, so that setting lifts the latch for every card: set it for the test and take it out after.
+# The icon is part of the button's text, and the exact full text picks one button among several that hold the words.
+press-to-show Shift+/ walk again
+click-text tw-card-73
+wait 1
+shot
+click-text ✎ Needs work
+wait 1
+shot
+press-to-hide Shift+/ walk again

@@ -175,12 +175,21 @@ class MainTests(unittest.TestCase):
         self.assertNotIn("root:", result.stdout)
 
     def test_every_shipped_skill_is_found_by_name_and_fits_the_cap(self):
-        names = sorted(n[:-3] for n in os.listdir(os.path.join(helpers.ROOT, "templates", "skills")) if n.endswith(".md"))
+        names = sorted(n[:-3] for n in os.listdir(os.path.join(helpers.ROOT, "templates", "skills")) if n.endswith(".md") and n != "README.md")  # the README explains the skills and is not one
         self.assertTrue({"look-from-a-spot", "report-what-i-did-not-see", "card-loop", "carry-a-model", "read-my-timings"} <= set(names))
         for name in names:
             text = kit_skills(helpers.ROOT, name)
             self.assertTrue(text.startswith("Skill (%s):" % name), name)
             self.assertNotIn("the skill goes on", text, name)
+
+    def test_the_skills_readme_names_every_skill_and_is_not_loaded_as_one(self):
+        folder = os.path.join(helpers.ROOT, "templates", "skills")
+        with open(os.path.join(folder, "README.md"), encoding="utf-8") as handle:
+            readme = handle.read()
+        for name in sorted(n[:-3] for n in os.listdir(folder) if n.endswith(".md") and n != "README.md"):
+            self.assertIn("[`%s`](%s.md)" % (name, name), readme, "%s is not in the skills README table" % name)
+            self.assertIn("### %s" % name, readme, "%s has no section in the skills README" % name)
+        self.assertEqual(kit_skills(helpers.ROOT, "README readme"), "")  # not a skill name, so the kit never adds it to a prompt
 
     def test_an_unrouted_event_uses_a_scratch_directory_and_a_dash(self):
         out, home = self.run_main({"kind": "chat_mention", "chat": {"from": "@alice", "text": "hi"}}, {"worlds": {}})

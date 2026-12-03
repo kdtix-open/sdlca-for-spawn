@@ -1,0 +1,9 @@
+# Open the plate, select one card by its data-sdlca name, check that a part of the plate is there, and take a picture of it.
+# tw-card-67 and tw-prover-row are names a world's builders give to controls (the world's guide lists them): use your own card number.
+press-to-show Shift+/ walk again
+click-text tw-card-67
+wait 1
+expect-name tw-prover-row
+expect-text prover
+shot
+press-to-hide Shift+/ walk again

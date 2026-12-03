@@ -142,6 +142,18 @@ class PlayTests(unittest.TestCase):
         self.assertEqual(plan["policy"]["mode"], "none")
         self.assertEqual(len(plan["steps"]), 2)
 
+    def test_the_shipped_example_step_files_stay_valid(self):
+        folder = os.path.join(helpers.ROOT, "templates", "steps")
+        files = sorted(n for n in os.listdir(folder) if n.endswith(".steps"))
+        self.assertGreaterEqual(len(files), 4)
+        for name in files:
+            plan = play.prepare(os.path.join(folder, name), {"SDLCA_PLAY_ALLOW_CLICK": "needs work"})  # the test-card example needs this one word off the list
+            self.assertLessEqual(len(plan["steps"]), play.MAX_STEPS, name)
+            self.assertEqual(plan["steps"][0]["verb"], "press-to-show", "%s should start from a known state" % name)
+        with self.assertRaises(play.PlayError) as caught:  # under the default latch the test-card example stops at its guarded click, as its comment says
+            play.prepare(os.path.join(folder, "click-through-a-test-card.steps"), {})
+        self.assertIn("needs work", str(caught.exception))
+
     def test_the_cli_report_says_whether_the_page_settled(self):
         plan = {"steps": self.steps("shot"), "policy": self.guarded}
         for settle, words in (({"settled": True, "ms": 2400}, "the page was drawing quickly after 2 s"), ({"settled": False, "ms": 90000}, "still drawing slowly after 90 s")):
