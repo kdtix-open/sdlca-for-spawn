@@ -154,6 +154,38 @@ os.replace(tmp, os.path.join(acc, "eye.json"))' "$ACC" sdlca-presence "$port" "$
   return 0
 }
 
+# presence_hold: SDLCA_PRESENCE_HOLD=<seconds, 1 to 30> (unset = off). Right after a join, a short look with waits (bin/sdlca-look --steps) holds the
+# resident body's page for that long, in the background. On the maintainer's account a body that nobody held stayed in the room but out of the world's
+# place (the place's player list never had it, so no mod hooks ran for it); about 30 to 40 seconds after a 30 second hold ended it joined the place, in four
+# runs out of four (docs/operations.md, "The body is in the room but not in the world"). It is a workaround until Spawn says why. Never fails the turn, and the picture it takes is deleted.
+presence_hold() {
+  local secs="${SDLCA_PRESENCE_HOLD:-}" steps="$RUN/scratch/$ACCOUNT/hold.steps" left wait_s shot
+  [[ "$secs" =~ ^[1-9][0-9]?$ ]] && [ "$secs" -le 30 ] || return 0
+  secs=$((10#$secs))
+  if [ ! -s "$ACC/eye.json" ]; then
+    log_line "PRESENCE hold skipped: no resident page is recorded (SDLCA_PRESENCE_RENDER=none, or the page address was not printed)"
+    return 0
+  fi
+  left="$secs"
+  : > "$steps" 2> /dev/null || return 0
+  while [ "$left" -gt 0 ]; do
+    wait_s=$((left > 10 ? 10 : left))
+    printf 'wait %s\n' "$wait_s" >> "$steps"
+    left=$((left - wait_s))
+  done
+  printf 'shot\n' >> "$steps"
+  mkdir -p "$SDLCA_SPAWN_HOME/shots" 2> /dev/null || return 0
+  shot="$SDLCA_SPAWN_HOME/shots/$ACCOUNT-hold-$(now_ms).png"
+  log_line "PRESENCE holding the page for $secs seconds so the place lists the body"
+  (
+    hold_rc=0
+    timeout -k 5 240 "$SDLCA_CODE_DIR/bin/sdlca-look" "$ACCOUNT" "$ADDR" "$shot" --steps "$steps" > /dev/null 2>&1 || hold_rc=$?
+    rm -f "${shot%.png}"*.png "$steps"
+    log_line "PRESENCE hold finished (status $hold_rc)"
+  ) > /dev/null 2>&1 < /dev/null 9>&- &
+  return 0
+}
+
 # The owner's presence commands (/spawn, /spawn ttl <seconds>, /leave) are done here by the kit, with no agent turn and no model:
 # the agent's body joins the world the message came from, or leaves. lib/command.py decides; only the owner can give one.
 COMMAND="$(printf '%s' "$EVENT" | OWNER="$OWNER" python3 -I -B "$SDLCA_CODE_DIR/lib/command.py" 2> /dev/null)" || COMMAND="-"
@@ -177,6 +209,7 @@ case "$COMMAND" in
           NEAR_NOTE="$( (cd "$RUN/scratch/$ACCOUNT" && timeout -k 5 240 python3 -I -B "$SDLCA_CODE_DIR/lib/near.py" place sdlca-presence "$SENDER" < /dev/null 2> /dev/null) || true)"
           log_line "PRESENCE ${NEAR_NOTE:-near me: no answer}"
         fi
+        presence_hold
       else
         log_line "WARN PRESENCE the join to $ADDR did not work"
       fi
