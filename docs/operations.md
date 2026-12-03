@@ -742,3 +742,7 @@ Then, where they apply:
 Your global git configuration needs no clean-up, because the kit never leaves anything in it. If you ever ran `spawn login` by hand, check the helper as shown under [Rotating a token](#rotating-a-token).
 
 Unofficial community project, not affiliated with Spawn. Licensed under Apache-2.0.
+
+## The body is in the room but not in the world
+
+On 2026-12-03 the maintainer's agent body joined the room after `/spawn near me` but never showed in the world, and the mod's entrance did not play. Read from the body's own client, `ctx.place.players` did not list it, although `spawn client players` and `spawn room` did (the body was in the room, not in the place). About 30 to 40 seconds after a held page of 30 seconds ended, the body was listed and the entrance played: four runs out of four (06:49, 08:04, 08:22 and 08:34 UTC), and never without a hold. The cause is not known; the Spawn team has a report on it. Set `SDLCA_PRESENCE_HOLD=30` in the account's `env` to hold the page right after the join (see [Configuration](configuration.md)). The handler logs `PRESENCE holding the page for 30 seconds so the place lists the body` and, when the look ends, `PRESENCE hold finished (status N)`. To check by hand, read `ctx.place.players` with `spawn client exec --read-only --name sdlca-presence -e '...'`.
