@@ -926,6 +926,60 @@ TEXT="/spawn"; run "$(event chat_mention @carol ',"relatedGameId":"app-111"')"; 
 check "a stranger's /spawn does not join" bash -c "! grep -q 'client join' '$SHIM_LOG'"
 teardown
 
+echo "SDLCA_PRESENCE_HOLD: a short hold on the resident page after the join, in the background; off unless set"
+setup
+KIT="$TMP/kit"
+mkdir -p "$KIT/bin"
+for f in "$ROOT"/bin/*; do ln -s "$f" "$KIT/bin/$(basename "$f")"; done
+rm "$KIT/bin/sdlca-look"
+ln -s "$ROOT/lib" "$KIT/lib"; ln -s "$ROOT/templates" "$KIT/templates"
+cat > "$KIT/bin/sdlca-look" << 'STUB'
+#!/usr/bin/env bash
+{ printf 'args:'; printf ' [%s]' "$@"; printf '\n'; echo "--- steps"; cat "$5"; } > "$SHIM_OUT/hold-args"
+touch "${3%.png}-4.png"
+echo started > "$SHIM_OUT/hold-state"
+sleep 4
+echo ended > "$SHIM_OUT/hold-state"
+STUB
+chmod +x "$KIT/bin/sdlca-look"
+with_agent 'echo ran > "$SHIM_OUT/agent-ran"'
+rm -f "$SHIM_OUT/hold-args" "$SHIM_OUT/hold-state"
+TEXT="/spawn ttl 600"; SDLCA_CODE_DIR="$KIT" run "$(event chat_mention @alice ',"relatedGameId":"app-111"')"; unset TEXT
+sleep 1
+check "unset: no hold is started" test ! -e "$SHIM_OUT/hold-args"
+check "  and nothing about a hold is logged" bash -c "! grep -q 'PRESENCE hold' '$ACC/handler.log'"
+TEXT="/leave"; SDLCA_CODE_DIR="$KIT" run "$(event chat_mention @alice ',"relatedGameId":"app-111"')"; unset TEXT
+for bad in 0 31 abc "-5" "10.5" ""; do
+  printf 'SDLCA_PRESENCE_HOLD=%s\n' "'$bad'" > "$ACC/env.hold"
+  grep -v '^SDLCA_PRESENCE_HOLD=' "$ACC/env" > "$ACC/env.new" || true
+  cat "$ACC/env.hold" >> "$ACC/env.new"; mv "$ACC/env.new" "$ACC/env"; rm -f "$ACC/env.hold"; chmod 600 "$ACC/env"
+  TEXT="/spawn ttl 600"; SDLCA_CODE_DIR="$KIT" run "$(event chat_mention @alice ',"relatedGameId":"app-111"')"; unset TEXT
+  TEXT="/leave"; SDLCA_CODE_DIR="$KIT" run "$(event chat_mention @alice ',"relatedGameId":"app-111"')"; unset TEXT
+done
+sleep 1
+check "a value that is not a whole number of seconds from 1 to 30 starts no hold" test ! -e "$SHIM_OUT/hold-args"
+grep -v '^SDLCA_PRESENCE_HOLD=' "$ACC/env" > "$ACC/env.new"; echo 'SDLCA_PRESENCE_HOLD=25' >> "$ACC/env.new"; mv "$ACC/env.new" "$ACC/env"; chmod 600 "$ACC/env"
+TEXT="/spawn ttl 600"; SDLCA_CODE_DIR="$KIT" run "$(event chat_mention @alice ',"relatedGameId":"app-111"')"; unset TEXT
+sleep 1
+check "set to 25: the log says the hold started" grep -q "PRESENCE holding the page for 25 seconds" "$ACC/handler.log"
+check "  the handler did not wait for it (the look is still running)" grep -qx started "$SHIM_OUT/hold-state"
+check "  sdlca-look was called with the account, the world, a picture under the shots folder and --steps" grep -q -E "args: \[alice\] \[@alice/game-1\] \[$SDLCA_SPAWN_HOME/shots/alice-hold-[0-9]+\.png\] \[--steps\] \[" "$SHIM_OUT/hold-args"
+check "  the steps are the waits, 10 s at most each, then one shot" bash -c "sed -n '/^--- steps/,\$p' '$SHIM_OUT/hold-args' | tail -n +2 | tr '\n' ' ' | grep -qx 'wait 10 wait 10 wait 5 shot '"
+sleep 5
+check "  when the look ended its picture and steps file were removed" bash -c "test -z \"\$(ls '$SDLCA_SPAWN_HOME/shots' 2> /dev/null)\" && test ! -e '$SDLCA_SPAWN_HOME/run/scratch/alice/hold.steps'"
+check "  and the log says it finished" grep -q "PRESENCE hold finished (status 0)" "$ACC/handler.log"
+TEXT="/leave"; SDLCA_CODE_DIR="$KIT" run "$(event chat_mention @alice ',"relatedGameId":"app-111"')"; unset TEXT
+rm -f "$SHIM_OUT/hold-args"
+sleep 1
+check "/leave starts no hold" test ! -e "$SHIM_OUT/hold-args"
+printf 'SDLCA_PRESENCE_RENDER=none\n' >> "$ACC/env"
+TEXT="/spawn ttl 600"; SDLCA_CODE_DIR="$KIT" run "$(event chat_mention @alice ',"relatedGameId":"app-111"')"; unset TEXT
+sleep 1
+check "no resident page: the hold is skipped, and the log says why" grep -q "PRESENCE hold skipped: no resident page" "$ACC/handler.log"
+check "  and no look was started" test ! -e "$SHIM_OUT/hold-args"
+check "no turn of the agent ran for any of these" test ! -e "$SHIM_OUT/agent-ran"
+teardown
+
 echo "/spawn ... then <request> joins and also runs the agent"
 setup
 with_agent 'echo ran > "$SHIM_OUT/agent-ran"'
