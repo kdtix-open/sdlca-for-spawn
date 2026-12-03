@@ -128,6 +128,8 @@ Unclear, for the owner to judge: the page address is on `127.0.0.1`, so any prog
 
 `SDLCA_WORLD_GUIDES` puts files from a world's own clone into the agent's prompt on every turn (see [Configuration](configuration.md)). The world's builders wrote them, and anyone who can push to the world can change them, so they are data, not rules. The kit reads at most 5 regular files of 6000 characters, never through a link and never outside the clone, and it puts the text inside `world_guide` tags with every `<` escaped so a guide cannot close its own tag. The prompt tells the agent to follow a guide only where it does not conflict with the kit's rules. This is advice to a model and not a barrier: a hostile guide is the same residual risk as [prompt injection](#prompt-injection-in-plain-words). Name a guide only in a world whose builders you trust.
 
+`SDLCA_NOTES_FILE` names one such file whose changes the agent is told about. The paragraph carries only counts and the newest three headings, with control characters removed, quotes and `<` made harmless and each cut to 90 characters, and it says they are data from the world's builders and not instructions. The body of the file is never put in the prompt by this feature, and a change never starts a turn: only a chat line from a person the kit lists does (`lib/route.py`). The file is read only if it is a regular file inside the clone with no link on the way and at most 2 MB, and no git or other program is run to read it.
+
 ## The in-turn net, and the guards of 2026-11-22
 
 The handler starts the agent command with `SDLCA_TURN_ACCOUNT` (whose turn it is) and `SDLCA_TURN_TOKEN_FILE` (that account's token file). Besides `sdlca-look`, `sdlca-asset`, `sdlca-body` and `sdlca-ext`, these tools now use them:
