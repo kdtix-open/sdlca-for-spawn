@@ -171,6 +171,48 @@ def spot_from_file(clone, rel):
     return spot
 
 
+STATUS_VERBS = ("doing", "step-done", "lamp", "try", "blocked")  # the pushes that move or describe the card's status: the holder's
+
+
+def person(name):
+    """A Spawn name as the board writes it, compared the same way everywhere: no leading @, lower case."""
+    return re.sub(r"^@+", "", (name or "").strip().split(" ")[0]).lower() if (name or "").strip() else ""
+
+
+def card_roles(clone, n):
+    """{"holder": name, "prover": name} read from the header of the card's notes file (guild-cards/<n>.notes.md), where the board writes
+    `status: ... · assigned: <holder> · prover: <name>`. A role the header does not name is missing: then nobody is blocked, because the
+    tool cannot know."""
+    try:
+        with open(os.path.join(clone, "guild-cards", "%s.notes.md" % n), encoding="utf-8", errors="replace") as handle:
+            head = handle.read(3000)
+    except OSError:
+        return {}
+    roles = {}
+    for line in head.splitlines()[:8]:
+        for part in line.split("\u00b7"):
+            key, sep, value = part.partition(":")
+            key = key.strip().lower()
+            if not sep or key not in ("assigned", "holder", "prover") or not person(value):
+                continue
+            if key == "prover":
+                roles["prover"] = person(value)
+            elif key == "holder" or "holder" not in roles:
+                roles["holder"] = person(value)  # an explicit holder line beats assigned
+    return roles
+
+
+def guard_role(clone, n, verb):
+    """The one guard the Spawn side asks for: a prover never pushes the card's status. Everything else a prover can do stays on."""
+    if verb not in STATUS_VERBS:
+        return
+    roles = card_roles(clone, n)
+    me = person(os.environ.get("SPAWN_USERNAME", ""))
+    if me and roles.get("prover") == me and roles.get("holder") != me:
+        raise CardError("you're the prover on #%s: status pushes go to the holder (%s). Your own push on this card is the verdict: use proof, or write what you fixed in its note"
+                        % (n, roles.get("holder") or "its holder"))
+
+
 def run(argv):
     if len(argv) < 3:
         raise CardError("usage: <@owner/world> <n> <verb> ...")
@@ -183,6 +225,7 @@ def run(argv):
     path = card_path(clone, n)
     card = read_card(path)
     by = "@@" + os.environ.get("SPAWN_USERNAME", "agent")
+    guard_role(clone, n, verb)
     push = False
     if verb == "show":
         print(json.dumps(card, indent=2, ensure_ascii=False) if card else "(no card file yet for #%s)" % n)

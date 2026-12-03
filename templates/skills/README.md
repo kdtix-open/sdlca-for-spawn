@@ -1,6 +1,6 @@
 # The kit's skills
 
-A skill is a short page of instructions that the kit adds to the end of your agent's prompt, so the agent knows how to do one job well. These six are the kit's own. They are plain Markdown files in this folder, and the agent only sees the ones you name.
+A skill is a short page of instructions that the kit adds to the end of your agent's prompt, so the agent knows how to do one job well. These seven are the kit's own. They are plain Markdown files in this folder, and the agent only sees the ones you name.
 
 This README is not a skill. The kit never loads it (a skill name is lower case, and this file is not named in any list).
 
@@ -40,6 +40,7 @@ The skills are generic on purpose. One world's plate keys or button names belong
 | [`carry-a-model`](carry-a-model.md) | Put a finished 3D model into a world | 867 |
 | [`report-what-i-did-not-see`](report-what-i-did-not-see.md) | Report what a picture does and does not show | 839 |
 | [`read-my-timings`](read-my-timings.md) | Say why a turn was slow | 759 |
+| [`fan-out`](fan-out.md) | Hand pieces of a card to sub-agents, and keep the card | 1663 |
 
 ### card-loop
 
@@ -63,7 +64,7 @@ sdlca-card alice @alice/game-1 53 try --line "bench by the lake" --note "I saw t
 
 ### play-test-a-plate
 
-**What it teaches.** How to proof a HUD plate (a panel a key opens) the way a player would, with `sdlca-look --steps`: write a short step file under `/tmp`, open the plate with `press-to-show`, check what is on screen with `expect-` steps, press one safe control by its exact text or name, take pictures, and report the step lines exactly as printed. It also covers the prover's job: give the verdict by card file with `sdlca-card ... proof`, never by pressing Good or Needs work on the board.
+**What it teaches.** How to proof a HUD plate (a panel a key opens) the way a player would, with `sdlca-look --steps`: write a short step file under `/tmp`, open the plate with `press-to-show`, check what is on screen with `expect-` steps, press one safe control by its exact text or name, take pictures, and report the step lines exactly as printed. It also covers the prover's job: give the verdict by card file with `sdlca-proof`, never by pressing Good or Needs work on the board.
 
 **Use it for** a card that asks you to check a plate, a job board or any panel.
 
@@ -77,9 +78,9 @@ shot
 press-to-hide Shift+/ walk again
 ```
 
-runs `sdlca-look alice @alice/game-1 /tmp/c67.png --steps /tmp/c67.steps`, reads `/tmp/c67-4.png`, uploads it with `sdlca-asset`, and pushes `sdlca-card ... 67 proof good --note "..." --media <link> --push`. The names (`tw-card-67`, `tw-prover-row`) and the key come from the world's guide. The full guide to the verbs is in [Step scripts](../../docs/step-scripts.md).
+runs `sdlca-look alice @alice/game-1 /tmp/c67.png --steps /tmp/c67.steps`, reads `/tmp/c67-4.png`, uploads it with `sdlca-asset`, and pushes `sdlca-proof alice @alice/game-1 67 good --note "..." --media <link> --push`. The names (`tw-card-67`, `tw-prover-row`) and the key come from the world's guide. The full guide to the verbs is in [Step scripts](../../docs/step-scripts.md).
 
-**Needs** a resident body in the world (the owner sends `/spawn near me`), `Bash(<kit>/bin/sdlca-look *)`, `Read(//tmp/*.png)` and `Edit(//tmp/*.steps)` in the agent's allow list, and `sdlca-card` and `sdlca-asset` for a verdict.
+**Needs** a resident body in the world (the owner sends `/spawn near me`), `Bash(<kit>/bin/sdlca-look *)`, `Read(//tmp/*.png)` and `Edit(//tmp/*.steps)` in the agent's allow list, and `sdlca-proof` and `sdlca-asset` for a verdict.
 
 ### look-from-a-spot
 
@@ -137,6 +138,16 @@ Unverified in the running game: I did not play it.
 **Example.** The owner asks "why did that turn take so long?". The agent runs `sdlca-trace alice --last 5` and `sdlca-trace alice --compare`. On the maintainer's machine a card ask took 858.8 seconds with four cold looks, and the same kind of ask took 244.8 seconds with two looks on a resident body (`/spawn`), so the answer names the looks as the slow part and the resident body as the change ([Observability](../../docs/observability.md)).
 
 **Needs** `Bash(<kit>/bin/sdlca-trace *)`.
+
+### fan-out
+
+**What it teaches.** The bar for handing work to sub-agents, from the Spawn side's own way of sending helpers: fan out only for a specialist job or a piece that really runs in parallel; give each sub-agent a named piece (files or a place) that no other one touches; every sub-agent is a full builder, but only the parent, as the card's holder, pushes the card's status; write one brief per sub-agent (the finished thing, the real surface, the data contract, a read-only proof); keep working while they run; if one fails, do the piece or rewrite the brief; and look at the whole thing running before pushing `try`.
+
+**Use it for** a card with a big piece such as a model, a bake or a long test run, or pieces that are independent.
+
+**Example.** A card asks for a travelling bay. The holder keeps the centerpiece, and sends one sub-agent the belt (files `belt.js`, a footprint at x 3, z 6) with a brief that names the finished look, the ids and the state keys the bay reads, and a check that shows it landed. It gives one chat line when each piece lands, then looks at the whole bay from the card's spot before pushing `try`.
+
+**Works with** the `piece-builder` helper persona (`sdlca-persona render piece-builder --for claude`). Each tool's own subagent feature is how a sub-agent is started; see [Subagent personas](../../docs/subagents.md).
 
 ## Writing a new skill
 
