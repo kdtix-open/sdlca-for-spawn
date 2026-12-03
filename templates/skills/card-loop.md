@@ -17,6 +17,7 @@ the world's guide (SDLCA_WORLD_GUIDES), not from the kit. This outline is only t
 - Show the look: `sdlca-asset <account> <@owner/world> /tmp/<name>.png` prints a `/cdn/` link (a picture under /tmp, at most 4 MB); add `--media <link>` to the `try`. The board shows links, never files in the world.
 - Stuck: `... blocked --by "..." --reason "..." --unblock "..." --push`; push `doing` again when free.
 - The tool refuses `try` or `blocked` unless the card file already says `doing`, and refuses text over the board's limits.
+- Only the card's holder pushes these. If the ping says you are its PROVER, you push only the verdict (play-test-a-plate), and the tool refuses a status push.
 
 ## The queue bell
 The job board's bell (the owner presses it) sends one chat line, from the owner's builder body, such as `@@you 2 cards waiting: #53 new, #54 -> start /guildwork-work 53. list: guild-cards/queue-<you>.md`, and writes that file: the cards in the order to work them (a new note or a sent-back card first, then On the Anvil, then Posted, then Blocked; Awaiting Proof and Chronicled cards are not listed). Read the file, then take the cards top-down, ONE at a time: read `guild-cards/<n>.notes.md`, push `doing` with steps, build, look, tick the steps, push `try` with a note. Do not batch the pushes. A push with a `note` clears the card's "new note" mark.

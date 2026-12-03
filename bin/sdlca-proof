@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Give a prover's verdict on a Guild card, and nothing else.
+#
+# usage: sdlca-proof <account> <@owner/world> <n> good|needs-work [--note "<text>"] [--media <url>]... [--push]
+#
+# This is `sdlca-card <account> <@owner/world> <n> proof ...` with the verb fixed, and it takes no other verb. It exists so that a prover's
+# allow list can name THIS command and leave out sdlca-card, which also moves a card (doing, try, blocked). An allow rule cannot safely name a
+# subcommand in the middle of a command: Claude Code warns that a wildcard before the rest of the command matches any options inserted there,
+# so `sdlca-card * proof *` would also match a `doing` push that has the word proof in its text. A separate command has no such gap.
+# The verdict file holds only by, proof, note and media, and no status; it is refused unless the card file already says try; good needs a
+# picture (--media, from sdlca-asset) and needs-work needs a note (see sdlca-card, which holds the rules). Inside an agent turn only the turn's
+# own account may be named.
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
+
+case "${1:-}" in
+  -h | --help) usage_header "$0"; exit 0 ;;
+esac
+[ "$#" -ge 4 ] || die "usage: sdlca-proof <account> <@owner/world> <n> good|needs-work [--note \"<text>\"] [--media <url>]... [--push]   (try --help)"
+case "$4" in
+  good | needs-work | pass | ok | sealed | needs | bad | fail) ;;
+  *) die "the fourth word must be the verdict: good or needs-work (this command gives a verdict and moves no card; sdlca-card does the rest)" ;;
+esac
+if [ -n "${SDLCA_TURN_ACCOUNT:-}" ] && [ "$1" != "$SDLCA_TURN_ACCOUNT" ]; then
+  die "inside an agent turn only the turn's own account ($SDLCA_TURN_ACCOUNT) may be named"
+fi
+load_account "$1"
+WORLD="$2"
+N="$3"
+shift 3
+exec python3 -I -B "$SDLCA_CODE_DIR/lib/card.py" "$WORLD" "$N" proof "$@"

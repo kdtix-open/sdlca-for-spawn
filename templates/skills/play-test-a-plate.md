@@ -11,6 +11,8 @@ Use this when a card asks you to proof a HUD plate (a Try Walk, a job board, any
 7. Report as a look does: what you saw (SAW), what you could not tell, what you did not look at, and the step lines.
 
 ## When you are the card's prover
-- Only when the card names you its prover (the board's prover row, and a note from the owner that says so). The card must be Awaiting Proof (`try`); the tool refuses anything else.
-- Give the verdict through the card file, never by pressing Good or Needs work on the board: `sdlca-card <account> <@owner/world> <n> proof good --note "..." --media <link> --push` (the picture from `sdlca-asset`), or `... proof needs-work --note "<what is wrong>" --push`. Good needs a picture, needs work needs a note.
-- The board applies a verdict once, so be sure before you push it. Good seals the card and pays the prover's share once.
+- Only when the card names you its prover (the board's prover row, and the ping that says so). The card must be Awaiting Proof (`try`) for a verdict; the tool refuses anything else.
+- You are not the holder, so you never push the card's status (doing, step-done, lamp, try, blocked): `sdlca-card` refuses it. Everything else is yours: read and edit the world's files, push commits, look, play the plates, upload, test.
+- The card may say you prove OR fix it. If the build fails or needs a small fix, fix it, look again, then give your verdict and say in the note what you fixed. If the fix is too big to do and still judge fairly, push needs-work and leave the fix to the holder.
+- Give the verdict through the card file, never by pressing Good or Needs work on the board: `sdlca-card <account> <@owner/world> <n> proof good --note "..." --media <link> --push` (the picture from `sdlca-asset`), or `... proof needs-work --note "<what is wrong>" --push`. `sdlca-proof` does the same and nothing else. Good needs a picture, needs work needs a note.
+- The board applies a verdict once, so be sure before you push it. Good seals the card, and the card's xp is already split between holder and prover: make no second card.

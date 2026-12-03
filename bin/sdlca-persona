@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Read the kit's neutral persona files and print what each agent tool wants. It only prints: it writes no file and reads nothing from a world.
+#
+# usage: sdlca-persona list
+#        sdlca-persona check [name]...
+#        sdlca-persona render <name> --for <claude|claude-settings|opencode|kimi|copilot|grok|codex> [--kit <the kit's folder>]
+#
+# A persona is a role the agent plays (holder, prover, crew) or a helper it may hand work to. Its file, in templates/personas/, is Markdown with a
+# front matter block in the kit's own words (docs/subagents.md). `render` turns it into the subagent file of one tool. `claude-settings` is
+# different: it prints the allow list for the whole turn (a settings file for `claude --settings`), which is where a role's limit is kept,
+# because only a separate command can be fenced safely (a prover gets sdlca-proof and not sdlca-card). It needs --kit with the kit's folder
+# written out, because a settings file does not expand variables.
+# What is printed is a draft: only Claude has been tried, and only for loading. Redirect it to a file yourself, in your own folder, never in a
+# world's clone.
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
+
+case "${1:-}" in
+  -h | --help) usage_header "$0"; exit 0 ;;
+esac
+exec python3 -I -B "$SDLCA_CODE_DIR/lib/persona.py" "$@"
