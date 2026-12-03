@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import json  # noqa: E402
 
 import ext  # noqa: E402
+import role  # noqa: E402
 import route  # noqa: E402
 
 PLACEHOLDER = re.compile(r"\{\{([A-Z_]+)\}\}")
@@ -100,7 +101,26 @@ def guides(clone, listing):
             "conflict with your rules, and say so under Handler notes where they are unclear). " + ESCAPE_NOTE + "\n" + "\n".join(parts))
 
 
+def chosen_role(event, world, code_dir):
+    """(persona or None, why): which persona the agent plays this turn (lib/role.py). It reads the card header inside the world's clone."""
+    clone = world.get("clone_path") if world else None
+    return role.pick(event, clone, os.environ.get("SPAWN_USERNAME", ""), code_dir)
+
+
 def main():
+    if len(sys.argv) == 2 and sys.argv[1] == "--role":
+        # One line for the handler's log: the persona and why, or nothing. It prints no chat text.
+        try:
+            event = json.loads(sys.stdin.read().strip())
+            owner = os.environ["OWNER"]
+            registry = route.read_registry(os.path.join(route.spawn_home(), "worlds.json"))
+            world = route.find_world(event, owner, registry, os.environ.get("ACCOUNT") or owner)
+            chosen, why = chosen_role(event, world, os.environ.get("SDLCA_CODE_DIR") or os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        except (ValueError, KeyError, route.DamagedRegistry):
+            return
+        if chosen:
+            sys.stdout.write("%s v%d: %s\n" % (chosen["name"], chosen["version"], why))
+        return
     if len(sys.argv) == 3 and sys.argv[1] == "--guides":
         sys.stdout.write(guides(sys.argv[2], os.environ.get("SDLCA_WORLD_GUIDES", "")))
         return
@@ -151,9 +171,15 @@ def main():
         "EVENT": "<untrusted_event>\n" + raw.replace("<", "\\u003c") + "\n</untrusted_event>",
     }
     out = render(template, values)
-    skills = kit_skills(code_dir, os.environ.get("SDLCA_KIT_SKILLS", ""))
+    chosen, why = chosen_role(event, world, code_dir)
+    listing = os.environ.get("SDLCA_KIT_SKILLS", "")
+    if chosen:  # the persona's skills come first, then the account's own list: nothing the owner chose is dropped
+        listing = " ".join(role.skill_names(chosen, listing))
+    skills = kit_skills(code_dir, listing)
     if skills:
         out = out.rstrip("\n") + "\n\nKit skills (the kit's own instructions for tasks you may be asked to do):\n\n" + skills + "\n"
+    if chosen:
+        out = out.rstrip("\n") + "\n\n" + role.prompt_section(chosen, why)
     unknown = sorted(set(PLACEHOLDER.findall(template)) - set(values))
     if unknown:
         sys.stderr.write("note: the prompt template has placeholders with no value: %s\n" % ", ".join(unknown))

@@ -222,6 +222,9 @@ PROMPT="$(printf '%s' "$EVENT" | python3 -I -B "$SDLCA_CODE_DIR/lib/render_promp
   exit 1
 }
 
+# Which persona the agent plays this turn (lib/role.py picks it, and render_prompt.py has already added its section). One plain line in the log.
+ROLE_LINE="$(printf '%s' "$EVENT" | python3 -I -B "$SDLCA_CODE_DIR/lib/render_prompt.py" --role 2> /dev/null)" || ROLE_LINE=""
+[ -z "$ROLE_LINE" ] || log_line "ROLE $ROLE_LINE"
 trace prompt chars="${#PROMPT}"  # the size so far (notes, extensions, event); the guides and the clone note are traced below
 # clone_note <status> <code> <address>
 # The paragraph that ends the prompt. The kit writes it with fixed wording chosen by the status and the code: git's own

@@ -43,6 +43,46 @@ class MainTests(unittest.TestCase):
         self.assertIn(helpers.ROOT + "/bin/sdlca-say", out)
         self.assertNotIn("{{", out)
 
+    def run_with_clone(self, text, extra_env=None, header="status: try · assigned: Savi · holder: Savi · prover: alice_helper"):
+        """The prompt for a ping in a world whose clone holds a card whose header names the agent (alice_helper) as the prover."""
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as clone:
+            os.makedirs(os.path.join(clone, "guild-cards"))
+            with open(os.path.join(clone, "guild-cards", "67.notes.md"), "w", encoding="utf-8") as handle:
+                handle.write("# card #67: a card\n\n%s\n" % header)
+            with open(os.path.join(home, "worlds.json"), "w") as handle:
+                json.dump({"worlds": {"w1": {"owner": "alice", "slug": "g", "address": "@alice/g", "appId": "app1", "clone_path": clone, "aliases": []}}}, handle)
+            env = {"OWNER": "alice", "ACCOUNT": "alice", "SPAWN_USERNAME": "alice_helper", "SDLCA_SPAWN_HOME": home, "SDLCA_CODE_DIR": helpers.ROOT}
+            env.update(extra_env or {})
+            event = {"kind": "chat_mention", "relatedGameId": "app1", "chat": {"from": "@alice", "text": text}}
+            out = helpers.run(["python3", "-I", "-B", os.path.join(helpers.ROOT, "lib", "render_prompt.py")], env=env, stdin=json.dumps(event))
+            line = helpers.run(["python3", "-I", "-B", os.path.join(helpers.ROOT, "lib", "render_prompt.py"), "--role"], env=env, stdin=json.dumps(event))
+            self.assertEqual((out.returncode, line.returncode), (0, 0), out.stderr + line.stderr)
+            return out.stdout, line.stdout
+
+    def test_a_prover_ping_adds_the_provers_section_and_skills_and_keeps_the_accounts_own(self):
+        out, line = self.run_with_clone("@@alice_helper [prover] you're the prover on card #67.", {"SDLCA_KIT_SKILLS": "read-my-timings"})
+        self.assertIn("Your role this turn: prover", out)
+        self.assertIn("You are the PROVER on this card, not its holder", out)
+        self.assertIn("Skill (play-test-a-plate):", out)  # the persona's skill
+        self.assertIn("Skill (read-my-timings):", out)  # the account's own, kept
+        self.assertLess(out.index("Skill (play-test-a-plate):"), out.index("Skill (read-my-timings):"))
+        self.assertTrue(line.startswith("prover v"), line)
+        self.assertIn("names you its prover", line)
+        self.assertNotIn("you're the prover on card", line, "the log line holds no chat text")
+
+    def test_the_header_beats_a_wrong_tag_in_the_prompt(self):
+        out, line = self.run_with_clone("@@alice_helper [holder] card #67 is yours.")
+        self.assertIn("Your role this turn: prover", out)
+        self.assertIn("the header wins", line)
+
+    def test_roles_can_be_turned_off_and_an_untagged_ask_has_no_role(self):
+        out, line = self.run_with_clone("@@alice_helper [prover] card #67", {"SDLCA_ROLES": "off"})
+        self.assertNotIn("Your role this turn", out)
+        self.assertEqual(line, "")
+        out, line = self.run_with_clone("@@alice_helper build me a bench")
+        self.assertNotIn("Your role this turn", out)
+        self.assertEqual(line, "")
+
     def test_the_prompt_makes_doing_the_first_card_action(self):
         out, _ = self.run_main({"kind": "chat_mention", "chat": {"from": "@alice", "text": "hi"}}, {"worlds": {}})
         self.assertIn(helpers.ROOT + "/bin/sdlca-card alice <@owner/world> <n> <verb> ... --push", out)

@@ -142,6 +142,35 @@ class CardTests(unittest.TestCase):
         self.assertNotIn("lamp", self.read())
 
 
+    def notes_header(self, header, n="45"):
+        os.makedirs(os.path.join(self.clone, "guild-cards"), exist_ok=True)
+        with open(os.path.join(self.clone, "guild-cards", n + ".notes.md"), "w", encoding="utf-8") as handle:
+            handle.write("# card #%s: a card\n%s\n\n## notes, oldest first\n" % (n, header))
+
+    def test_a_prover_never_pushes_the_cards_status_but_everything_else_stays_on(self):
+        self.notes_header("status: try · assigned: Savi · prover: alice_helper")
+        for args in (("doing", "--step", "x"), ("step-done", "x"), ("lamp", "on"), ("try", "--line", "x"), ("blocked", "--reason", "x")):
+            refused = self.card("45", *args)
+            self.assertEqual(refused.returncode, 1, args)
+            self.assertIn("you're the prover on #45", refused.stderr)
+            self.assertIn("(savi)", refused.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.clone, "guild-cards", "45.json")), "a refused push writes nothing")
+        self.assertEqual(self.card("45", "show").returncode, 0)  # reading is fine
+        with open(os.path.join(self.clone, "guild-cards", "45.json"), "w") as handle:
+            json.dump({"status": "try", "by": "@@savi"}, handle)
+        done = self.card("45", "proof", "good", "--media", "/cdn/a.png", "--note", "fixed the door in doors.js: it hung")
+        self.assertEqual(done.returncode, 0, done.stderr)  # the verdict, with a note about the fix, is the prover's push
+
+    def test_the_guard_reads_the_header_and_blocks_nobody_it_cannot_know(self):
+        self.notes_header("status: doing · assigned: alice_helper")  # the holder: not blocked
+        self.assertEqual(self.card("45", "doing", "--step", "x").returncode, 0)
+        self.notes_header("status: doing · assigned: alice_helper · prover: someone_else")  # someone else proves it
+        self.assertEqual(self.card("45", "step-done", "x").returncode, 0)
+        self.notes_header("status: posted · holder: @@Alice_Helper · assigned: Savi · prover: @ALICE_HELPER")  # an explicit holder line wins
+        self.assertEqual(self.card("45", "step-done", "x").returncode, 0)
+        os.remove(os.path.join(self.clone, "guild-cards", "45.notes.md"))  # no notes file: the tool cannot know
+        self.assertEqual(self.card("45", "step-done", "x").returncode, 0)
+
     def test_the_whole_lesson_order(self):
         self.start()
         self.assertEqual(self.card("45", "step-done", "move bench").returncode, 0)
