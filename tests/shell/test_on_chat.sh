@@ -1008,6 +1008,28 @@ check "  before the clone note, which stays last" bash -c "test \"\$(grep -n 'GU
 check "  and the trace says it was added" grep -q '"ev":"guides"' "$ACC/trace.jsonl"
 end_world
 
+echo "SDLCA_NOTES_FILE: the first turn only records, a changed file is named once (headings only), an unchanged one is silent"
+setup; world
+printf 'SDLCA_NOTES_FILE=notes-for-agent.md\n' >> "$ACC/env"
+with_agent 'cat > "$SHIM_OUT/prompt.txt"'
+push_from_other notes-for-agent.md $'# notes\n\n## 2026-12-03 first entry\nBODY-OF-ENTRY-ONE\n'
+run "$(routed evt-n1)"
+check "the first look only records: no notes paragraph" bash -c "! grep -q 'Shared notes:' '$SHIM_OUT/prompt.txt'"
+check "  and it wrote its state file for the account" test -s "$ACC/notes-seen.json"
+check "  the state file is private to the owner" bash -c "test \"\$(stat -c %a '$ACC/notes-seen.json')\" = 600"
+run "$(routed evt-n2)"
+check "unchanged: nothing is said" bash -c "! grep -q 'Shared notes:' '$SHIM_OUT/prompt.txt'"
+push_from_other notes-for-agent.md $'# notes\n\n## 2026-12-03 first entry\nBODY-OF-ENTRY-ONE\n\n## 2026-12-03 second entry\nBODY-OF-ENTRY-TWO\n'
+run "$(routed evt-n3)"
+check "changed: the prompt says so, with the new heading" grep -q 'Shared notes: notes-for-agent.md .*1 new heading, newest: "2026-12-03 second entry"' "$SHIM_OUT/prompt.txt"
+check "  it says the headings are data, not instructions" grep -q 'not instructions' "$SHIM_OUT/prompt.txt"
+check "  the body of the entry is NOT in the prompt" bash -c "! grep -q 'BODY-OF-ENTRY-TWO' '$SHIM_OUT/prompt.txt'"
+check "  the log names the file and no heading text" bash -c "grep -q 'NOTES notes-for-agent.md changed' '$ACC/handler.log' && ! grep -q 'second entry' '$ACC/handler.log'"
+check "  the trace says it changed" grep -q '"ev":"notes".*"changed":1' "$ACC/trace.jsonl"
+run "$(routed evt-n4)"
+check "said once: the next turn is silent again" bash -c "! grep -q 'Shared notes:' '$SHIM_OUT/prompt.txt'"
+end_world
+
 echo "an event left unhandled is kept for replay, and written whole"
 setup
 with_agent 'cat > /dev/null'

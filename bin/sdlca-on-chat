@@ -335,6 +335,19 @@ LOCK_T0="$(now_ms)"
       [ -z "$guides" ] || PROMPT="$PROMPT"$'\n\n'"$guides"
       trace guides dur_ms=$(($(now_ms) - guides_t0)) chars="${#guides}"
     fi
+    # SDLCA_NOTES_FILE: one clone-relative file (the shared notes between the agent and the world's builders). When it changed since the agent
+    # last looked, one paragraph says so (lib/notes.py: the headings only, quoted as data). It reads the file the update just put in the clone, runs
+    # no git and no other program, and never fails the turn. Unset, nothing happens.
+    if [ -n "${SDLCA_NOTES_FILE:-}" ]; then
+      notes_t0="$(now_ms)"
+      notes_line="$(timeout 10 python3 -I -B "$SDLCA_CODE_DIR/lib/notes.py" "$CWD" "$ACC" 2> /dev/null)" || notes_line=""
+      [[ "$notes_line" != *$'\n'* ]] || notes_line="" # one paragraph, or it is not an answer
+      if [ -n "$notes_line" ]; then
+        PROMPT="$PROMPT"$'\n\n'"$notes_line"
+        log_line "NOTES ${SDLCA_NOTES_FILE:0:120} changed since the last look"
+      fi
+      trace notes dur_ms=$(($(now_ms) - notes_t0)) changed="$([ -n "$notes_line" ] && echo 1 || echo 0)"
+    fi
     if [ "$refresh_code" != off ]; then
       log_line "WORLD $ADDR clone $refresh_status/$refresh_code: ${refresh_text:0:200}"
       PROMPT="$PROMPT"$'\n\n'"$(clone_note "$refresh_status" "$refresh_code" "$ADDR")"
