@@ -91,6 +91,8 @@ The dry run only reads from Spawn and says what it would do. The real run upload
 
 ### Proofing a plate like a player
 
+This is the short version. The full guide, with every verb, examples and troubleshooting, is [Step scripts](step-scripts.md), and four ready step files are in `templates/steps/`.
+
 A HUD plate is plain HTML over the 3D view, opened with a key and used with clicks. `sdlca-look <account> <@owner/world> /tmp/<name>.png --steps <file>` plays a short script on the resident body's page the way a player would, and reports what happened with pictures. It needs the resident body (send `/spawn` first), never joins cold, and does not combine with `--at`, `--spot` or the aim options. The step file is one step per line, and `#` starts a comment:
 
 ```

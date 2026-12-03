@@ -1,0 +1,11 @@
+# Press one safe control (a sort button), check that the plate changed, take a picture of each state, and close the plate.
+# A safe control is one the click latch lets through: sort, search, follow me, zoom. Never one that seals or sends a card.
+press-to-show Shift+/ walk again
+shot
+click-text tw-sort-oldest
+wait 1
+shot
+click-text tw-sort-nearest
+wait 1
+shot
+press-to-hide Shift+/ walk again
