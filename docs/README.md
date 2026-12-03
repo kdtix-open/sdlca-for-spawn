@@ -16,6 +16,7 @@ The kit is an unofficial community project. It is not made, reviewed or supporte
 - [Step scripts](step-scripts.md): proof a HUD plate like a player with `sdlca-look --steps`: every verb, the click latch, examples and troubleshooting.
 - [The kit's skills](../templates/skills/README.md): what each skill teaches the agent, how to turn it on, and an example of each.
 - [Subagent personas](subagents.md): how six agent tools define subagents, the kit's neutral persona files and converter (`sdlca-persona`), the prover's own command (`sdlca-proof`), and how it fits Spawn tasks and the mods.
+- [Plan: the next providers](plan-next-providers.md) (planned): one Spawn identity with a provider file per tool, four ways to switch, the live test of the personas, the build order and a hand-off prompt for each tool.
 - [Giving an agent a body](giving-an-agent-a-body.md): day zero and day n+1 for `sdlca-body`, with what worked and what did not.
 - [FAQ](faq.md): short answers.
 
