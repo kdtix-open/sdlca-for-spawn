@@ -53,14 +53,14 @@ class PersonaTests(unittest.TestCase):
         self.assertEqual(one("piece-builder")["kind"], "helper")
 
     def test_a_roles_color_and_role_word_are_in_its_description(self):
-        colors = {"holder": "#ffb347", "prover": "#5dada9", "crew": "#f2e6cf"}  # the Spawn side's design: amber, teal, soft white
+        colors = {"holder": "#e0a040", "prover": "#5b8fd9", "crew": "#5dada9"}  # the Spawn side's design (2026-12-03): amber, blue, teal
         for item in shipped():
             if item["kind"] != "role":
                 continue
             self.assertEqual(item["color"].lower(), colors[item["name"]])
             self.assertTrue(item["description"].lower().startswith(item["name"] + " ("))
             self.assertIn(item["color"].lower(), item["description"].lower())
-        self.assertIn('color: "#5dada9"', persona.render(one("prover"), "opencode"))
+        self.assertIn('color: "#5b8fd9"', persona.render(one("prover"), "opencode"))
 
     def test_a_good_file_is_parsed_with_defaults(self):
         p = persona.parse(GOOD, SKILLS)

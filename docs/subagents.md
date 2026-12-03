@@ -1,6 +1,6 @@
 # Subagent personas for several agent tools
 
-This page records how six agent tools define subagents, and how the kit could keep one set of **personas** that works with Spawn tasks and with the mods the maintainers use. The kit has been tested with Claude only, and it is planned to grow to Grok, Kimi, Cursor, OpenCode, Codex and Copilot. **What is built:** the kit's neutral persona files (holder, prover, crew and a piece-builder helper), the checker and converter (`sdlca-persona`), a guard in `sdlca-card` that stops a prover from pushing a card's status, and a fan-out skill. **What is not built:** the role loader, which would pick a persona from a ping and apply its limits to a turn, and any persona file that has been run on a tool other than Claude. The rest of this page is research and a plan, so that building can start from facts.
+This page records how six agent tools define subagents, and how the kit could keep one set of **personas** that works with Spawn tasks and with the mods the maintainers use. The kit has been tested with Claude only, and it is planned to grow to Grok, Kimi, Cursor, OpenCode, Codex and Copilot. **What is built:** the kit's neutral persona files (holder, prover, crew and a piece-builder helper), the checker and converter (`sdlca-persona`), a guard in `sdlca-card` that stops a prover from pushing a card's status, and a fan-out skill. **The role loader** is built too (`lib/role.py`): it picks the persona for a turn from the card's notes header and the role tag in the ping, and adds that persona's section and skills to the prompt. **What is not built:** any persona file run on a tool other than Claude. The rest of this page is research and a plan, so that building can start from facts.
 
 The kit is an unofficial community project and is not affiliated with Spawn. Everything about the other tools comes from their own documentation pages, read on 2026-12-02 and summarized in our own words, with a link to each page. **No other tool has been run for this page.** Where a page did not say something, this page says "not on the page" and does not guess.
 
@@ -110,10 +110,10 @@ One file per persona, Markdown with a small front matter block that is the kit's
 ```
 ---
 name: prover
-description: Prover (teal, #5dada9): check someone else's Guild card, fix what is broken if it needs it, and give a verdict by card file.
-version: 2
+description: Prover (blue, #5b8fd9): check someone else's Guild card, fix a small thing inside its ask if needed, and give a verdict by card file.
+version: 3
 kind: role
-color: "#5dada9"
+color: "#5b8fd9"
 pings: [prover, prover-note]
 skills: [play-test-a-plate, look-from-a-spot, report-what-i-did-not-see, fan-out]
 tools: [builder]
@@ -190,13 +190,25 @@ What that contract says, in short (2026-12-03):
 
 - **One Spawn account, one body, one budget.** A persona is a role picked per card, not another player.
 - **Holder** moves a card assigned to it: doing first, then try, or blocked. **Prover** checks someone else's card, fixes the world's files if the card needs it, and gives the verdict; it never pushes a status. **Crew** answers a chat hello or status question in one line, and when an ask becomes a card it acts as that card's holder. **Wearer** is the agent's body wearing A Few Screws Loose: it drives nothing, so it has no persona file.
-- **The ping says which role.** A tag at the start of each ping is proposed (`[holder]`, `[prover]`, `[bell]`, `[takeover]`, `[unblocked]`, `[prover-note]`), and so are `holder:` and `prover:` lines in a card's notes header. They wait on the maintainer's go-ahead and are not built. A Few Screws Loose sends the agent no pings.
-- **Roles have colors,** so players can see which persona is working: holder amber, prover teal, crew soft white, wearer idle. The kit carries each role's color in its persona file.
+- **The ping says which role, and the card says it for certain.** Every ping carries one tag right after the handle (`[holder]`, `[prover]`, `[prover-note]`, `[takeover]` meaning a card was moved away from you, `[unblocked]`, `[bell]`), and line 3 of a card's notes file names the holder and the prover, for example `status: try · assigned: sdlca_spawn · holder: sdlca_spawn · prover: Savi`. The tag is only a hint, because a chat line is short and anyone allowed to talk to the agent can type one. **The header is the truth** and wins when they disagree. The Spawn side built both on 2026-12-03, locally in the maintainer's world and not yet published. A Few Screws Loose sends the agent no pings.
+- **Roles have colors,** so players can see which persona is working: holder amber (`#e0a040`), prover blue (`#5b8fd9`), crew teal (`#5dada9`), wearer idle. The kit carries each role's color in its persona file. The prover's verdict moves the card: good seals it and needs work sends it back to its holder, who is pinged. A small fix by the prover is one file, inside the card's own ask, named in the verdict note; anything bigger is needs work.
 - **Dev Log:** with it installed, the board's column words change (On the Anvil becomes `building`, Posted becomes `todo`) while the card file push stays the same, and the kit should read the words from the notes header and never hard-code them. Dev Log is not installed in the maintainers' world, so that part is unproven and needs a test in a world that has it. Its author is a different person, so any persona that touches it needs that author's say first.
 
 Mod pages read on 2026-12-02 (each says Spawn has not checked its maker's claims): A Few Screws Loose is a robot body the agent wears and shows the agent's work states; Guildwork is a builders' hall with a job board and a Try Walk for proofing cards; Dev Log is a shared to-do window between a player and their Savi.
 
 **Fan-out and helpers.** The Spawn side's bar for handing work to sub-agents is in the kit's `fan-out` skill: only for a specialist piece or a really parallel one; each sub-agent is a full builder that owns a named piece (files or a place) and never moves the card; the parent writes one brief per sub-agent (the finished thing, the real surface, the data contract, a read-only proof), keeps working, and looks at the whole thing before it pushes `try`. The `piece-builder` helper persona is that sub-agent. Planned and not shipped: a looker (one picture, reported as saw, could not tell, did not look at), a plate tester (step scripts), a card keeper, a joiner (asks to join a world's crew), a carrier and an analyst. While a sub-agent works, the Spawn side may show a small flame in the persona's color; the sub-agent is the same Spawn account.
+
+## The role loader
+
+For each event the handler renders the prompt, and `lib/render_prompt.py` asks `lib/role.py` which persona the agent plays. The evidence, strongest first:
+
+1. **The card's notes header** (`guild-cards/<n>.notes.md` in the world's clone, where `<n>` is the first `#<n>` in the ping) names the holder and the prover. If it names this account as the prover, the persona is the prover; if as the holder, the holder. The header wins over a tag.
+2. **The role tag** right after the handle, as a hint when there is no header to read. A header that names other people turns a tagged ping into a notice (the crew persona: stop, push nothing).
+3. **Nothing**, and then there is no persona: the turn is exactly what it was before roles existed. An untagged ask such as "build me a bench" has no persona.
+
+What a persona adds to a turn: its section of the prompt (the kit's own text from `templates/personas/`, plus a pointer to the world's own pages), and its skills, which come **first**, ahead of the account's own `SDLCA_KIT_SKILLS` (nothing the owner chose is dropped, and the usual cap of six skills still applies). It does **not** change the agent's allow list, because every persona has the same builder kit and the account's own settings file is the owner's. The handler writes one line per turn to `handler.log`, `ROLE <persona> v<version>: <why>`, with no chat text in it. `SDLCA_ROLES=off` in the account's env file turns the whole thing off.
+
+A chat line cannot choose anything beyond which of the kit's own persona files is used: it cannot add an instruction, a tool or a permission.
 
 ## How to build it
 
@@ -206,11 +218,12 @@ Done:
 - The guard in `sdlca-card`: a prover never pushes a status.
 - The `fan-out` skill, from the Spawn side's own bar for sub-agents.
 - `sdlca-proof`, a verdict-only command for anyone who wants that fence, verified on Claude.
+- **The role loader** (`lib/role.py`, called from `lib/render_prompt.py`, with one log line from the handler). See below.
 
 Next, in this order:
 
-1. **The role tags and notes headers** on the Spawn side. The maintainer agreed on 2026-12-03; the Spawn side builds them in Guildwork. The `prover:` line in the notes header is what the guard reads.
-2. **The role loader in the handler** (a careful-list file): read the tag, pick the persona, apply its skills and its allow list to that turn, log the persona and version in the trace. Claude first, with tests. Until it exists, the maintainer can pass a persona's allow list by hand with `--settings`.
+1. **Test the guard against the real header** once the Spawn side publishes it. The kit's tests use the exact shape the Spawn side posted, and the world's own test is to push a `proof` verdict on a card where the agent is the named prover and read the card's notes header and the world's skit state.
+2. **Watch the role in real turns.** The handler log shows `ROLE <persona> v<version>: <why>` for each turn that has one. Check that it picks the right persona for the real pings, and turn it off with `SDLCA_ROLES=off` if it does not.
 3. **One tool at a time, by someone who uses it.** For each: read its page again, run a headless turn with a probe persona, check that a world's project agent files are not loaded, check that its limits really bind, and write what was found into this page. Move a tool out of "draft" only then.
 4. **Helpers**, one at a time, each agreed with the mod's owner where it touches a mod.
 

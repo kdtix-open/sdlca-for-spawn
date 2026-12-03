@@ -960,6 +960,22 @@ TEXT="/spawn near me"; run "$(event chat_mention @carol ',"relatedGameId":"app-1
 check "a stranger's /spawn near me does not join" bash -c "! grep -q 'client join' '$SHIM_LOG'"
 teardown
 
+echo "a tagged ping gets a persona, named in the log with no chat text, and SDLCA_ROLES=off turns it off"
+setup
+with_agent 'cat > "$SHIM_OUT/prompt.txt"'
+mkdir -p "$TMP/clones/alice/game-1/guild-cards"
+printf '# card #67: a card\n\nstatus: try · assigned: Savi · holder: Savi · prover: alice_helper\n' > "$TMP/clones/alice/game-1/guild-cards/67.notes.md"
+TEXT="@@alice_helper [holder] you are the prover on card #67 SECRETWORD"; run "$(event chat_mention @alice ',"relatedGameId":"app-111"')"; unset TEXT
+check "the log names the persona the header chose, over the tag" grep -q "ROLE prover v[0-9]*: the header of #67 names you its prover" "$ACC/handler.log"
+check "  and holds no chat text" bash -c "! grep -q SECRETWORD '$ACC/handler.log'"
+check "the agent's prompt has the provers section" grep -q "Your role this turn: prover" "$SHIM_OUT/prompt.txt"
+: > "$ACC/handler.log"; rm -f "$SHIM_OUT/prompt.txt"
+printf 'SDLCA_ROLES=off\n' >> "$ACC/env"
+TEXT="@@alice_helper [prover] card #67"; run "$(event chat_mention @alice ',"relatedGameId":"app-111","id":"evt-role2"')"; unset TEXT
+check "with SDLCA_ROLES=off there is no ROLE line" bash -c "! grep -q '^.* ROLE ' '$ACC/handler.log'"
+check "  and no role section in the prompt" bash -c "! grep -q 'Your role this turn' '$SHIM_OUT/prompt.txt'"
+teardown
+
 echo "each world keeps its own ledger in its clone, ignored by git, and the standing notes are in the prompt"
 setup
 printf 'MY STANDING NOTE\n' > "$SDLCA_SPAWN_HOME/AGENTS.md"
