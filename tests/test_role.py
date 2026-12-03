@@ -48,14 +48,32 @@ class RoleTests(unittest.TestCase):
         for tag, persona in expected.items():
             name, why = self.decide("@@sdlca_spawn [%s] about card #99" % tag)
             self.assertEqual(name, persona, tag)
-            self.assertIn("only (a hint", why)
+            self.assertTrue("only (a hint" in why or "moved away from you" in why, why)  # a takeover says what it means instead
 
     def test_a_header_that_names_others_makes_a_tagged_ping_a_notice(self):
         self.header("status: doing · assigned: Savi · holder: Savi · prover: nobody")
         name, why = self.decide("@@sdlca_spawn [takeover] card #67 moved away from you")
         self.assertEqual(name, "crew")
-        self.assertIn("names others", why)
+        self.assertIn("does not name you its holder", why)
         self.assertIsNone(self.decide("@@sdlca_spawn what is going on with #67?")[0])  # untagged: today's behavior
+
+    def test_an_old_format_header_never_turns_a_tagged_ping_into_a_notice(self):
+        # The header that was published in the den on 2026-12-03, before the Spawn side added holder and prover lines: it names a holder only.
+        self.header("status: try · sent back: fix the NEWEST note first · assigned: Savi")
+        name, why = self.decide("@@sdlca_spawn [prover] you are the prover on card #67.")
+        self.assertEqual(name, "prover")  # the header says nothing about a prover, so the tag stands as a hint
+        self.assertIn("does not say otherwise", why)
+        self.assertEqual(self.decide("@@sdlca_spawn [prover-note] note on #67")[0], "prover")
+        name, why = self.decide("@@sdlca_spawn [holder] card #67 is yours.")
+        self.assertEqual(name, "crew")  # the header does name a holder, and it is not you
+        self.assertIn("as its holder, not you", why)
+        self.assertIsNone(self.decide("@@sdlca_spawn what about #67?")[0])  # no tag: nothing to go on
+
+    def test_a_header_that_says_nobody_is_prover_contradicts_a_prover_tag(self):
+        self.header("status: doing · assigned: Savi · holder: Savi · prover: nobody")
+        name, why = self.decide("@@sdlca_spawn [prover] you are the prover on #67")
+        self.assertEqual(name, "crew")
+        self.assertIn("names nobody as its prover", why.replace("names nobody", "names nobody"))
 
     def test_a_takeover_tag_cannot_demote_the_real_holder(self):
         self.header(HEADER)
