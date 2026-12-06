@@ -60,6 +60,8 @@ After the picture the tool says on standard error where the body really stood. T
 
 The client draws 640 x 360 unless told otherwise. Set `SDLCA_LOOK_WIDTH` and `SDLCA_LOOK_HEIGHT` together (for example 1280 and 720) and raise `SDLCA_LOOK_TIMEOUT`. Then send `/leave` and `/spawn` so the eye is made again at that size.
 
+For one look at another size, add `--size <width>x<height>` to the command, for example `--size 390x844` (a phone held upright), `844x390` (sideways), `820x1180` (an iPad) or `412x915` (an Android phone). It wins over the env file for that look only. The resident body was joined at the env size, so a look at another size joins cold, once, and says so; it takes longer. `--size` cannot be combined with `--steps`, because a step run plays on the resident body's page. It changes the frame size and nothing else: no touch, no rotation and no device safe area.
+
 ### World guides
 
 `SDLCA_WORLD_GUIDES` names files in the world's clone that go into the agent's prompt, for rules the world's builders wrote for agents. They are untrusted text: see [the security model](security-model.md#world-guides-are-untrusted-text) and the limits in [Configuration](configuration.md).
