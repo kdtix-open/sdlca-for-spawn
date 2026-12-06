@@ -12,10 +12,12 @@ SDLCA_SAY_MAX_LINES (default 8) are sent; a longer reply ends with a note saying
 Rate limits (HTTP 429) and server errors (5xx) are retried, honoring Retry-After or retry_after_ms.
 Uses SPAWN_TOKEN_FILE and SPAWN_ORIGIN (default https://www.spawn.co); redirects are never followed.
 """
+import hashlib
 import json
 import math
 import os
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -29,6 +31,38 @@ from linesplit import chunk  # noqa: E402
 PAUSE_SECONDS = float(os.environ.get("SDLCA_SAY_PAUSE", "2.2"))  # seconds between lines; Spawn rate-limits chat
 MAX_LINES = max(2, int(os.environ.get("SDLCA_SAY_MAX_LINES", "8")))  # room for one line and the "more lines" note
 ATTEMPTS = 6
+SEEN_KEPT = 50  # texts remembered for one turn
+
+
+def seen_path(token_file):
+    """The file that remembers what this turn already said: beside the account's token, only inside an agent turn (SDLCA_TURN_ID set)."""
+    turn = os.environ.get("SDLCA_TURN_ID", "")
+    if not turn or turn == "-" or not token_file:
+        return None, None
+    return os.path.join(os.path.dirname(os.path.abspath(token_file)), "say-seen.json"), turn
+
+
+def load_seen(path, turn):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            state = json.load(handle)
+    except (OSError, ValueError):
+        return []
+    if isinstance(state, dict) and state.get("turn") == turn and isinstance(state.get("sent"), list):
+        return [h for h in state["sent"] if isinstance(h, str)]
+    return []  # another turn: start over
+
+
+def save_seen(path, turn, sent):
+    """Atomic, mode 0600. A failure is ignored: the guard is a net, and a reply must never fail because of it."""
+    try:
+        handle, temp = tempfile.mkstemp(prefix=".say-seen.", dir=os.path.dirname(path))
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            json.dump({"turn": turn, "sent": sent[-SEEN_KEPT:]}, out)
+        os.chmod(temp, 0o600)
+        os.replace(temp, path)
+    except OSError:
+        pass
 
 
 def retry_after(error):
@@ -103,6 +137,13 @@ def main(argv):
     safeurl.turn_guard(token_file)
     token = safeurl.read_token(token_file)
     origin = safeurl.check_origin(os.environ.get("SPAWN_ORIGIN", "https://www.spawn.co"))
+    where = mode + "|" + "|".join(args[1:3] if mode == "room" else args[1:2])  # the same words to another room or person are a new reply
+    digest = hashlib.sha256((where + "\n" + "\n".join(lines)).encode("utf-8", "replace")).hexdigest()[:24]
+    seen_file, turn = seen_path(token_file)
+    sent_before = load_seen(seen_file, turn) if seen_file else []
+    if digest in sent_before:
+        trace.emit("say.duplicate", lines=len(lines))
+        sys.exit("sdlca-say: this exact reply was already sent in this turn; nothing was sent again. Do not send it twice.")
     opener = safeurl.opener(direct=origin.startswith("http://"))  # a plain-http origin is this machine: never through a proxy
     run_id = uuid.uuid4().hex[:12]  # one id per call: a retry of the same line keeps its nonce, a new reply gets new ones
     for index, line in enumerate(lines):
@@ -119,6 +160,8 @@ def main(argv):
         print("sent %d/%d" % (index + 1, len(lines)))
         if index < len(lines) - 1:
             time.sleep(PAUSE_SECONDS)
+    if seen_file:
+        save_seen(seen_file, turn, sent_before + [digest])
     trace.emit("say.total", lines=len(lines), dur_ms=(time.time() - started) * 1000, paused_ms=PAUSE_SECONDS * 1000 * (len(lines) - 1))
 
 
