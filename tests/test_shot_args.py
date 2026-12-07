@@ -27,6 +27,7 @@ export const chromium = {
       mouse: { move: async () => {}, click: async () => {} },
       screenshot: async (options) => {
         writeFileSync(process.env.STUB_RECORD, JSON.stringify(options))
+        if (process.env.STUB_CRASH) throw new Error('Page crashed\\n    at secret stack line /home/someone/x.js:1')
         if (process.env.STUB_TIMEOUT) { const e = new Error('slow'); e.name = 'TimeoutError'; throw e }
         writeFileSync(options.path, 'png')
       },
@@ -114,6 +115,19 @@ class ShotContract(unittest.TestCase):
         result = self.shot("http://localhost:9222", self.out, "0", env={"STUB_TIMEOUT": "1"})
         self.assertEqual(result.returncode, 3)
         self.assertIn("busy drawing", result.stderr)
+
+    def test_a_page_that_crashes_gets_one_plain_line_status_7_and_a_trace_line_without_the_stack(self):
+        trace = os.path.join(self.tmp.name, "trace.jsonl")
+        result = self.shot("http://localhost:9222", self.out, "0", env={"STUB_CRASH": "1", "SDLCA_TRACE_FILE": trace})
+        self.assertEqual(result.returncode, 7)
+        self.assertIn("the screenshot failed (Error): Page crashed", result.stderr)
+        self.assertNotIn("secret stack", result.stderr)
+        with open(trace, encoding="utf-8") as handle:
+            rows = [json.loads(line) for line in handle if line.strip()]
+        crash = [r for r in rows if r["ev"] == "shot.error"]
+        self.assertEqual(len(crash), 1)
+        self.assertEqual(crash[0]["msg"], "Page crashed")
+        self.assertNotIn("secret", json.dumps(rows))
 
     def test_the_trace_file_gets_plain_lines_only(self):
         trace = os.path.join(self.tmp.name, "trace.jsonl")
