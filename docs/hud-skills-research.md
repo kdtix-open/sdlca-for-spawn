@@ -21,10 +21,11 @@ Apple's and Google's own agent skills (the Xcode 27 export and `github.com/andro
 ## What the skills add that the sources do not have
 
 1. A pointer to the engine's own skills first, so ours never contradicts the platform.
-2. The limits of our tools, said plainly: one frame size per account, no touch, no real iOS or Android browser. The checking skill makes the agent report SAW, CALCULATED and DID NOT CHECK instead of "works on mobile".
-3. The redraw warning: the HUD is built again, so state kept in elements may be lost.
+2. The limits of our tools, said plainly: a frame size only (`sdlca-look --size`), no touch, no real iOS or Android browser. The checking skill makes the agent report SAW, CALCULATED and DID NOT CHECK instead of "works on mobile".
+3. The redraw rule: the HUD is rebuilt from a string and nodes are matched by id, so inputs, scroll boxes and open panels get stable ids.
+4. Spawn's own names for safe areas, touch zones and the rail, as Savi gave them on 2026-12-06 (checked against `game-ui` by the agent, not copied from it).
 
 ## Open questions
 
-- Does `env(safe-area-inset-*)` give real values inside the sandboxed HUD frame? Unknown; the skill says to check before relying on it.
-- A per-call frame size for `sdlca-look` would let an agent look at a phone size without the owner changing the env file. That is a change to a careful file and is not built.
+- Do typed text and focus survive a resize or a redraw? Not tested yet; the skill says "stable ids, then check".
+- A per-`/spawn` frame size would let an agent look at an open plate at phone size without the owner editing the env file. It is not built.
