@@ -131,6 +131,36 @@ class SayTests(unittest.TestCase):
         self.say(["dm", "@alice", "-"], "ok thanks")
         self.assertNotEqual(Recorder.posts[0][2]["nonce"], first)
 
+    def test_the_same_reply_twice_in_one_turn_is_sent_once(self):
+        env = dict(self.env, SDLCA_TURN_ID="turn-1")
+        run = lambda text, to="@alice": helpers.run(["python3", "-I", "-B", os.path.join(helpers.ROOT, "bin", "sdlca-say"), "dm", to, "-"], env=env, stdin=text)
+        self.assertEqual(run("hello there").returncode, 0)
+        again = run("hello there")
+        self.assertNotEqual(again.returncode, 0)
+        self.assertIn("already sent", again.stderr)
+        self.assertEqual(len(Recorder.posts), 1)
+        self.assertEqual(run("a different reply").returncode, 0)  # positive control: other text still goes
+        self.assertEqual(run("hello there", "@bob").returncode, 0)  # the same words to someone else are a new reply
+        self.assertEqual(len(Recorder.posts), 3)
+
+    def test_a_new_turn_may_say_the_same_thing_and_no_turn_means_no_guard(self):
+        script = os.path.join(helpers.ROOT, "bin", "sdlca-say")
+        for turn in ("turn-1", "turn-2"):
+            result = helpers.run(["python3", "-I", "-B", script, "dm", "@alice", "-"], env=dict(self.env, SDLCA_TURN_ID=turn), stdin="same")
+            self.assertEqual(result.returncode, 0, result.stderr)
+        for _ in range(2):
+            result = helpers.run(["python3", "-I", "-B", script, "dm", "@alice", "-"], env=self.env, stdin="same")
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(Recorder.posts), 4)
+
+    def test_a_reply_that_failed_may_be_sent_again(self):
+        env = dict(self.env, SDLCA_TURN_ID="turn-1")
+        script = os.path.join(helpers.ROOT, "bin", "sdlca-say")
+        Recorder.answer = {"ok": False}
+        self.assertNotEqual(helpers.run(["python3", "-I", "-B", script, "dm", "@alice", "-"], env=env, stdin="retry me").returncode, 0)
+        Recorder.answer = {"ok": True}
+        self.assertEqual(helpers.run(["python3", "-I", "-B", script, "dm", "@alice", "-"], env=env, stdin="retry me").returncode, 0)
+
     def test_dm_goes_to_the_dm_door_without_reply_to(self):
         self.say(["dm", "@alice", "-"], "hi")
         path, _, body = Recorder.posts[0]
