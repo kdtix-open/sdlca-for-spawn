@@ -927,6 +927,20 @@ for bad in "SDLCA_LOOK_RENDER=metal" "SDLCA_LOOK_WIDTH=100 SDLCA_LOOK_HEIGHT=720
   env $bad "$ROOT/bin/sdlca-look" alice @alice/game-1 "$TMP/hd2.png" 2 > /dev/null 2>&1; rc=$?
   check "an odd render setting ($bad) is refused before anything joins" bash -c "test $rc -ne 0 && ! grep -q 'client join' '$SHIM_LOG'"
 done
+# --size: one look at another frame size, for that look only; it wins over the env file
+: > "$SHIM_LOG"
+SDLCA_LOOK_WIDTH=1280 SDLCA_LOOK_HEIGHT=720 look @alice/game-1 "$TMP/size1.png" 2 --size 390x844 > /dev/null 2>&1; check "a look with --size works" test $? -eq 0
+check "  the join got the size of --size, not the env file's" grep -q 'client join @alice/game-1 --render cpu --width 390 --height 844 --name look' "$SHIM_LOG"
+for bad in "--size 390" "--size 390x" "--size 99x844" "--size 390x99999" "--size 390,844" "--size 100x100" "--size 390x844x1"; do
+  : > "$SHIM_LOG"
+  # shellcheck disable=SC2086
+  look @alice/game-1 "$TMP/size2.png" 2 $bad > /dev/null 2>&1; rc=$?
+  check "an odd --size ($bad) is refused before anything joins" bash -c "test $rc -ne 0 && ! grep -q 'client join' '$SHIM_LOG'"
+done
+printf 'wait 1\n' > "$TMP/size.steps"
+: > "$SHIM_LOG"
+look @alice/game-1 "$TMP/size3.png" --steps "$TMP/size.steps" --size 390x844 > /dev/null 2> "$TMP/size3.err"; rc=$?
+check "--size with --steps is refused, and says why" bash -c "test $rc -ne 0 && grep -q 'resident body' '$TMP/size3.err' && ! grep -q 'client join' '$SHIM_LOG'"
 echo "  one look at a time per account"
 mkdir -p "$ACC"
 sleep 30 & HOLDER=$!
