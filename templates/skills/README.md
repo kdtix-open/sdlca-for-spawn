@@ -1,6 +1,6 @@
 # The kit's skills
 
-A skill is a short page of instructions that the kit adds to the end of your agent's prompt, so the agent knows how to do one job well. These seven are the kit's own. They are plain Markdown files in this folder, and the agent only sees the ones you name.
+A skill is a short page of instructions that the kit adds to the end of your agent's prompt, so the agent knows how to do one job well. These nine are the kit's own. They are plain Markdown files in this folder, and the agent only sees the ones you name.
 
 This README is not a skill. The kit never loads it (a skill name is lower case, and this file is not named in any list).
 
@@ -41,6 +41,8 @@ The skills are generic on purpose. One world's plate keys or button names belong
 | [`report-what-i-did-not-see`](report-what-i-did-not-see.md) | Report what a picture does and does not show | 839 |
 | [`read-my-timings`](read-my-timings.md) | Say why a turn was slow | 759 |
 | [`fan-out`](fan-out.md) | Hand pieces of a card to sub-agents, and keep the card | 1663 |
+| [`hud-for-touch`](hud-for-touch.md) | Build a HUD that works on iPhone, iPad and Android browsers | 2270 |
+| [`check-a-hud-layout`](check-a-hud-layout.md) | Check a HUD by reading, arithmetic and one picture, and say what was not checked | 1922 |
 
 ### card-loop
 
@@ -148,6 +150,26 @@ Unverified in the running game: I did not play it.
 **Example.** A card asks for a travelling bay. The holder keeps the centerpiece, and sends one sub-agent the belt (files `belt.js`, a footprint at x 3, z 6) with a brief that names the finished look, the ids and the state keys the bay reads, and a check that shows it landed. It gives one chat line when each piece lands, then looks at the whole bay from the card's spot before pushing `try`.
 
 **Works with** the `piece-builder` helper persona (`sdlca-persona render piece-builder --for claude`). Each tool's own subagent feature is how a sub-agent is started; see [Subagent personas](../../docs/subagents.md).
+
+### hud-for-touch
+
+**What it teaches.** Layout habits for a world's HUD on phones and tablets in a browser: lay out from the page's size and never from the device name, work in both orientations, touch targets of at least 44 px, the engine's own safe-area variables (not `env()`), a clear margin around the stick, the touch buttons and the rail, plates that fit 390 px, panels that scroll, `pointer-events-auto` on buttons, stable ids because the HUD is rebuilt from a string, 16 px text fields and no SVG filters. The names of the variables come from Savi's notes of 2026-12-06. It sends the agent to the engine's own `game-ui`, `mobile-controls` and `pointer-raycasting` skills first and does not repeat them.
+
+**Use it for** any change to `scripts/ui.js`, a plate or a panel that people may use on an iPhone, iPad or Android device.
+
+**Example.** The agent turns a fixed 24 px left gauge into one that uses `clamp()`, adds a `max-height` and scroll to a tall panel, and raises a 28 px close button to 44 px.
+
+**Works with** `check-a-hud-layout`. Where the research behind it came from: [HUD skills research](../../docs/hud-skills-research.md).
+
+### check-a-hud-layout
+
+**What it teaches.** How to check a HUD change honestly with what the kit has: read the code against the rules, work out the layout for three named screen sizes (390x844, 844x390 and 1280x720), take pictures, and report SAW, CALCULATED and DID NOT CHECK. It says plainly that the kit cannot touch, rotate, show a notch or run a real iOS or Android browser, and that `sdlca-look --size 390x844` draws a plain look at another frame size but cannot be combined with `--steps`.
+
+**Use it for** "does it work on a phone or iPad?" and after any HUD change.
+
+**Example report.** `SAW: the open Try Walk panel at 1280 x 720. CALCULATED: at 390 x 844 the close button sits 12 px below the fold. DID NOT CHECK: touch, rotation, a real iPhone.`
+
+**Needs** `Bash(<kit>/bin/sdlca-look *)` for the picture.
 
 ## Writing a new skill
 
