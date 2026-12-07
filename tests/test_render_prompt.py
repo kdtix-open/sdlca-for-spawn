@@ -160,7 +160,7 @@ class MainTests(unittest.TestCase):
         self.assertIn("Agents cannot message Savi", out)
         self.assertIn("Ask Savi: <a request ready to paste>", out)
         self.assertIn('End each reply with a one-line "Handler notes:"', out)
-        self.assertIn("may answer 404", out)
+        self.assertIn("A guessed heading is a 404", out)  # the docs route: index first, exact headings only (this pinned the old "may answer 404" rule, which stopped agents after one guessed 404)
         self.assertIn('do not count against that', out)  # the extras are not part of the three chunks
         self.assertIn("Never print, log or send tokens", out)
         self.assertNotIn("y 24", out)  # no one world's numbers in the generic prompt
@@ -175,6 +175,14 @@ class MainTests(unittest.TestCase):
         self.assertNotIn("{{", out)
         with open(os.path.join(helpers.ROOT, "templates", "handler-prompt.md"), encoding="utf-8") as handle:
             self.assertEqual(template_version(handle.read())[0], PROMPT_VERSION)
+
+    def test_the_prompt_names_the_docs_index_first_and_the_skills_route(self):
+        with open(os.path.join(helpers.ROOT, "templates", "handler-prompt.md"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("/agent/docs lists headings and skills", text)  # the index comes first: it lists the exact headings
+        self.assertIn("/agent/skills/<id>", text)  # the route that reads an engine skill
+        self.assertIn("A guessed heading is a 404", text)  # so the agent copies a heading from the index
+        self.assertNotIn("do not try other routes", text)  # the old rule that stopped the agent after one guessed 404
 
     def test_an_old_override_is_flagged_on_stderr_and_an_unknown_placeholder_is_named(self):
         with tempfile.TemporaryDirectory() as home:

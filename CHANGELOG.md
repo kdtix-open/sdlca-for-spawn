@@ -109,6 +109,7 @@ Nothing has been released yet. The first release is planned as 0.1.0 (the number
 
 ### Fixed
 
+- **The agent can read Spawn's docs and engine skills.** The prompt (now version 4) told the agent to call `agent/docs?section=<heading>` and, on a 404, to try no other route. A guessed section name answers 404, so an agent asked to dress a player body stopped there and never read the `uploaded-models` skill. The prompt now says: call `agent/docs` with no query for the index of exact headings and engine skills, then read a section by an exact heading or a skill by `agent/skills/<id>`, and stop only if a named route still fails. An owner copy of the prompt is flagged as old until it is updated.
 - Events that `sdlca-on-chat` left unhandled (no agent command, run cap unreadable, prompt not rendered) are now kept in `run/failed`, so a later event moving the cursor no longer loses them. Saved events are written by temp file and rename.
 - The cursor, `handled.ids` and `runs.log` are replaced through a flushed temp file (the cursor also flushes the folder and keeps `cursor.prev`), with locks on separate `.lock` files; an empty cursor file makes `sdlca-listen` resume from `cursor.prev` with a WARN line instead of starting from now.
 - `sdlca-look` stores the process start time in `look.lock`, so a lock left by a reboot is taken over even when its pid now belongs to another process; it deletes an `eye.json` whose time is over or whose page does not answer.
