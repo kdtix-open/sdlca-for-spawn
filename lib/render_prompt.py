@@ -162,7 +162,9 @@ def main():
             chosen, _ = chosen_role(event, world, code)
         except (ValueError, KeyError, route.DamagedRegistry):
             return
-        sys.stdout.write(skills_line(code, skill_list(chosen, os.environ)) + "\n")
+        line = skills_line(code, skill_list(chosen, os.environ))
+        if not line.startswith("0 skills"):  # a turn that loads no skill logs nothing
+            sys.stdout.write(line + "\n")
         return
     if len(sys.argv) == 3 and sys.argv[1] == "--guides":
         sys.stdout.write(guides(sys.argv[2], os.environ.get("SDLCA_WORLD_GUIDES", "")))

@@ -90,6 +90,15 @@ class MainTests(unittest.TestCase):
         self.assertIn("Skill (read-my-timings):", out.stdout)
         self.assertRegex(line.stdout, r"^2 skills, \d+ characters: look-from-a-spot, read-my-timings\n$")
 
+    def test_a_turn_that_loads_no_skill_logs_no_skills_line(self):
+        with tempfile.TemporaryDirectory() as home:
+            with open(os.path.join(home, "worlds.json"), "w") as handle:
+                json.dump({"worlds": {}}, handle)
+            env = {"OWNER": "alice", "ACCOUNT": "alice", "SPAWN_USERNAME": "alice_helper", "SDLCA_SPAWN_HOME": home, "SDLCA_CODE_DIR": helpers.ROOT}
+            event = {"kind": "chat_mention", "relatedGameId": "app1", "chat": {"from": "@alice", "text": "hello"}}
+            line = helpers.run(["python3", "-I", "-B", os.path.join(helpers.ROOT, "lib", "render_prompt.py"), "--skills"], env=env, stdin=json.dumps(event))
+        self.assertEqual((line.returncode, line.stdout), (0, ""))
+
     def test_the_skills_line_names_what_the_limit_left_out_and_counts_characters(self):
         sys.path.insert(0, os.path.join(helpers.ROOT, "lib"))
         import render_prompt as rp
