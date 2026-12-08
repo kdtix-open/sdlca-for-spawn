@@ -36,7 +36,7 @@ def one(name):
 
 class PersonaTests(unittest.TestCase):
     def test_the_shipped_personas_are_valid_and_named_by_their_files(self):
-        self.assertEqual(persona.names(helpers.ROOT), ["crew", "holder", "piece-builder", "prover"])
+        self.assertEqual(persona.names(helpers.ROOT), ["crew", "holder", "hud-builder", "piece-builder", "prover"])
         for item in shipped():
             self.assertTrue(item["world_guide"], "%s points at the world's own pages" % item["name"])
 
@@ -51,6 +51,10 @@ class PersonaTests(unittest.TestCase):
         self.assertNotIn("status", one("prover")["owns"])  # the prover never owns the card's status
         self.assertEqual(one("crew")["owns"], [])
         self.assertEqual(one("piece-builder")["kind"], "helper")
+        self.assertEqual(one("hud-builder")["kind"], "helper")
+        self.assertEqual(one("hud-builder")["skills"], ["hud-for-touch", "check-a-hud-layout"])
+        self.assertNotIn("fan-out", one("holder")["skills"] + one("prover")["skills"])  # Savi's advice: not loaded for every role turn
+        self.assertEqual(one("crew")["skills"], ["card-loop"])
 
     def test_a_roles_color_and_role_word_are_in_its_description(self):
         colors = {"holder": "#e0a040", "prover": "#5b8fd9", "crew": "#5dada9"}  # the Spawn side's design (2026-12-03): amber, blue, teal
