@@ -27,7 +27,7 @@ def render(template, values):
     return PLACEHOLDER.sub(lambda match: values.get(match.group(1), match.group(0)), template)
 
 
-PROMPT_VERSION = 3  # the version marker in templates/handler-prompt.md; bump both when the prompt changes in a way an owner's copy should follow
+PROMPT_VERSION = 4  # the version marker in templates/handler-prompt.md; bump both when the prompt changes in a way an owner's copy should follow
 MARKER = re.compile(r"\A<!-- sdlca-prompt-version: (\d+) -->\n?")
 NOTES_LIMIT = 8000
 SKILL_LIMIT = 4000  # characters per kit skill
