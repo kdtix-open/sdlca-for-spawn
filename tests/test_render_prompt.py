@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
 import os
+import sys
 import tempfile
 import unittest
 
@@ -59,17 +60,57 @@ class MainTests(unittest.TestCase):
             self.assertEqual((out.returncode, line.returncode), (0, 0), out.stderr + line.stderr)
             return out.stdout, line.stdout
 
-    def test_a_prover_ping_adds_the_provers_section_and_skills_and_keeps_the_accounts_own(self):
+    def test_a_prover_ping_adds_the_provers_section_and_its_skills_and_not_the_accounts_own_list(self):
         out, line = self.run_with_clone("@@alice_helper [prover] you're the prover on card #67.", {"SDLCA_KIT_SKILLS": "read-my-timings"})
         self.assertIn("Your role this turn: prover", out)
         self.assertIn("You are the PROVER on this card, not its holder", out)
         self.assertIn("Skill (play-test-a-plate):", out)  # the persona's skill
-        self.assertIn("Skill (read-my-timings):", out)  # the account's own, kept
-        self.assertLess(out.index("Skill (play-test-a-plate):"), out.index("Skill (read-my-timings):"))
+        self.assertIn("Skill (check-a-hud-layout):", out)  # and its others
+        self.assertNotIn("Skill (read-my-timings):", out)  # SDLCA_KIT_SKILLS is for turns with no role: it no longer rides along on a role turn
+        self.assertNotIn("Skill (fan-out):", out)  # not loaded for a prover any more
         self.assertTrue(line.startswith("prover v"), line)
         self.assertIn("names you its prover", line)
-        self.assertNotIn("you're the prover on card", line, "the log line holds no chat text")
 
+    def test_skills_always_is_added_to_a_role_turn_after_the_personas_own(self):
+        out, _ = self.run_with_clone("@@alice_helper [prover] you're the prover on card #67.", {"SDLCA_SKILLS_ALWAYS": "read-my-timings", "SDLCA_KIT_SKILLS": "fan-out"})
+        self.assertIn("Skill (read-my-timings):", out)
+        self.assertLess(out.index("Skill (play-test-a-plate):"), out.index("Skill (read-my-timings):"))
+        self.assertNotIn("Skill (fan-out):", out)
+
+    def test_a_turn_with_no_role_loads_the_accounts_list_and_always(self):
+        with tempfile.TemporaryDirectory() as home:
+            with open(os.path.join(home, "worlds.json"), "w") as handle:
+                json.dump({"worlds": {}}, handle)
+            env = {"OWNER": "alice", "ACCOUNT": "alice", "SPAWN_USERNAME": "alice_helper", "SDLCA_SPAWN_HOME": home, "SDLCA_CODE_DIR": helpers.ROOT,
+                   "SDLCA_KIT_SKILLS": "look-from-a-spot", "SDLCA_SKILLS_ALWAYS": "read-my-timings"}
+            event = {"kind": "chat_mention", "relatedGameId": "app1", "chat": {"from": "@alice", "text": "hello, no role tag here"}}
+            out = helpers.run(["python3", "-I", "-B", os.path.join(helpers.ROOT, "lib", "render_prompt.py")], env=env, stdin=json.dumps(event))
+            line = helpers.run(["python3", "-I", "-B", os.path.join(helpers.ROOT, "lib", "render_prompt.py"), "--skills"], env=env, stdin=json.dumps(event))
+        self.assertIn("Skill (look-from-a-spot):", out.stdout)
+        self.assertIn("Skill (read-my-timings):", out.stdout)
+        self.assertRegex(line.stdout, r"^2 skills, \d+ characters: look-from-a-spot, read-my-timings\n$")
+
+    def test_the_skills_line_names_what_the_limit_left_out_and_counts_characters(self):
+        sys.path.insert(0, os.path.join(helpers.ROOT, "lib"))
+        import render_prompt as rp
+        names = ["card-loop", "play-test-a-plate", "look-from-a-spot", "hud-for-touch", "check-a-hud-layout", "fan-out", "carry-a-model", "read-my-timings"]
+        line = rp.skills_line(helpers.ROOT, names)
+        self.assertTrue(line.startswith("6 skills, "), line)
+        self.assertIn("left out by the limit of 6: carry-a-model, read-my-timings", line)
+        want = sum(os.path.getsize(os.path.join(helpers.ROOT, "templates", "skills", n + ".md")) for n in names[:6])
+        self.assertIn("%d characters" % want, line)
+        self.assertEqual(rp.skills_line(helpers.ROOT, []), "0 skills, 0 characters: none")
+        self.assertIn("0 skills", rp.skills_line(helpers.ROOT, ["no-such-skill", "../x"]))  # a name with no file is not counted
+
+    def test_a_role_turn_is_smaller_than_the_account_list_it_replaces(self):
+        sys.path.insert(0, os.path.join(helpers.ROOT, "lib"))
+        import render_prompt as rp
+        import role as rl
+        env = {"SDLCA_KIT_SKILLS": "card-loop play-test-a-plate look-from-a-spot hud-for-touch check-a-hud-layout"}
+        base = rp.skills_line(helpers.ROOT, rp.skill_list(None, env))
+        for name in ("holder", "prover", "crew"):
+            mine = rp.skills_line(helpers.ROOT, rp.skill_list(rl.load(name, helpers.ROOT), env))
+            self.assertLess(int(mine.split(" characters")[0].split(", ")[1]), int(base.split(" characters")[0].split(", ")[1]), name)
     def test_the_header_beats_a_wrong_tag_in_the_prompt(self):
         out, line = self.run_with_clone("@@alice_helper [holder] card #67 is yours.")
         self.assertIn("Your role this turn: prover", out)

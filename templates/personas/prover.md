@@ -1,11 +1,11 @@
 ---
 name: prover
 description: Prover (blue, #5b8fd9): check someone else's Guild card, fix a small thing inside its ask if needed, and give a verdict by card file.
-version: 3
+version: 4
 kind: role
 color: "#5b8fd9"
 pings: [prover, prover-note]
-skills: [play-test-a-plate, look-from-a-spot, report-what-i-did-not-see, fan-out]
+skills: [play-test-a-plate, check-a-hud-layout, report-what-i-did-not-see]
 tools: [builder]
 owns: [proof, note]
 model: inherit

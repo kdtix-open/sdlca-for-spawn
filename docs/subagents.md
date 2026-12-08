@@ -105,7 +105,7 @@ On 2026-12-03 the maintainer and the Spawn side's Savi settled the rule that sha
 
 ## The kit's neutral persona file
 
-One file per persona, Markdown with a small front matter block that is the kit's own, not any one tool's. The kit ships three roles in `templates/personas/`, **holder**, **prover** and **crew**, and one helper, **piece-builder**.
+One file per persona, Markdown with a small front matter block that is the kit's own, not any one tool's. The kit ships three roles in `templates/personas/`, **holder**, **prover** and **crew**, and two helpers, **piece-builder** and **hud-builder**.
 
 ```
 ---
@@ -206,15 +206,31 @@ For each event the handler renders the prompt, and `lib/render_prompt.py` asks `
 2. **The role tag** right after the handle, as a hint when there is no header to read. A header that names other people turns a tagged ping into a notice (the crew persona: stop, push nothing).
 3. **Nothing**, and then there is no persona: the turn is exactly what it was before roles existed. An untagged ask such as "build me a bench" has no persona.
 
-What a persona adds to a turn: its section of the prompt (the kit's own text from `templates/personas/`, plus a pointer to the world's own pages), and its skills, which come **first**, ahead of the account's own `SDLCA_KIT_SKILLS` (nothing the owner chose is dropped, and the usual cap of six skills still applies). It does **not** change the agent's allow list, because every persona has the same builder kit and the account's own settings file is the owner's. The handler writes one line per turn to `handler.log`, `ROLE <persona> v<version>: <why>`, with no chat text in it. `SDLCA_ROLES=off` in the account's env file turns the whole thing off.
+What a persona adds to a turn: its section of the prompt (the kit's own text from `templates/personas/`, plus a pointer to the world's own pages), and its skills. A role turn loads **its persona's skills, and `SDLCA_SKILLS_ALWAYS`**, and not the account's `SDLCA_KIT_SKILLS` (that list is for turns with no role). The usual cap of six skills still applies, and the handler log names any skill the cap left out. It does **not** change the agent's allow list, because every persona has the same builder kit and the account's own settings file is the owner's. The handler writes one line per turn to `handler.log`, `ROLE <persona> v<version>: <why>`, with no chat text in it. `SDLCA_ROLES=off` in the account's env file turns the whole thing off.
 
 A chat line cannot choose anything beyond which of the kit's own persona files is used: it cannot add an instruction, a tool or a permission.
+
+### Skills per persona
+
+A turn carries only the skills of the persona it plays, so a turn does not pay for text it will not use. The sizes are characters in `templates/skills/`:
+
+| Persona | Kind | Skills it loads | Characters |
+| --- | --- | --- | --- |
+| holder | role | `card-loop` (3832), `look-from-a-spot` (1643), `hud-for-touch` (2270) | 7745 |
+| prover | role | `play-test-a-plate` (3669), `check-a-hud-layout` (1922), `report-what-i-did-not-see` (839) | 6430 |
+| crew | role | `card-loop` | 3832 |
+| piece-builder | helper | `look-from-a-spot`, `carry-a-model` (867) | 2510 |
+| hud-builder | helper | `hud-for-touch`, `check-a-hud-layout` | 4192 |
+
+Before 2026-12-07 a role turn also carried the account's whole `SDLCA_KIT_SKILLS` list. With the shipped personas and a list of five skills, a holder turn loaded 12,513 characters, a prover turn 13,916 and a crew turn 13,336, and the six-skill cap silently dropped two of the HUD skills for a holder. A turn with no role still loads `SDLCA_KIT_SKILLS`, and `SDLCA_SKILLS_ALWAYS` is added to every turn.
+
+This follows Savi's advice in the shared notes (2026-12-07): load skills by role, keep `crew` at `card-loop` only, keep `hud-builder` as its own helper, take `fan-out` and `carry-a-model` out of what every turn loads, and fetch the engine's own skills (`game-ui`, `mobile-controls`, `uploaded-models`) when needed through `agent/skills/<id>`, never copy them. Savi keeps her own sub-agent setup private, and nothing here depends on it. `fan-out` and `carry-a-model` are still files in `templates/skills/`: put either name in `SDLCA_SKILLS_ALWAYS` to load it on every turn, or hand the work to the `piece-builder` helper, which carries `carry-a-model`. Trimming `card-loop` (3832 of its 4000 characters, loaded by two roles) is not done: it is the card workflow, and a rewrite needs a test with a live card.
 
 ## How to build it
 
 Done:
 
-- The neutral persona file, its checker and the converter (`sdlca-persona`), with tests. Three role personas (holder, prover, crew) and one helper (piece-builder), all with the full builder kit.
+- The neutral persona file, its checker and the converter (`sdlca-persona`), with tests. Three role personas (holder, prover, crew) and two helpers (piece-builder, hud-builder), all with the full builder kit.
 - The guard in `sdlca-card`: a prover never pushes a status.
 - The `fan-out` skill, from the Spawn side's own bar for sub-agents.
 - `sdlca-proof`, a verdict-only command for anyone who wants that fence, verified on Claude.

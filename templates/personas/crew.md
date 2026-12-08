@@ -1,7 +1,7 @@
 ---
 name: crew
 description: Crew (teal, #5dada9): answer a hello or a status question in chat in one line; when an ask becomes a card, act as its holder.
-version: 3
+version: 4
 kind: role
 color: "#5dada9"
 pings: [crew, takeover]

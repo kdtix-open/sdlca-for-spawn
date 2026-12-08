@@ -49,6 +49,36 @@ def look_values(environ):
     return limit, (limit + 60) * 1000
 
 
+def skill_list(chosen, environ):
+    """The skill names for this turn, in order, without repeats. A turn with a role loads that persona's skills and then SDLCA_SKILLS_ALWAYS.
+    A turn with no role loads SDLCA_KIT_SKILLS and then SDLCA_SKILLS_ALWAYS. So the account's own list no longer rides along on every role turn."""
+    always = environ.get("SDLCA_SKILLS_ALWAYS", "")
+    if chosen:
+        return role.skill_names(chosen, always)
+    seen, out = set(), []
+    for name in re.split(r"[\s:]+", environ.get("SDLCA_KIT_SKILLS", "") + " " + always):
+        if name and name not in seen:
+            seen.add(name)
+            out.append(name)
+    return out
+
+
+def skills_line(code_dir, names):
+    """One plain line for the handler's log: how many skills this turn loads, how many characters, and any that the limit left out."""
+    root = os.path.join(code_dir, "templates", "skills")
+    kept, size = [], 0
+    for name in names[:SKILL_MAX]:
+        path = os.path.join(root, name + ".md")
+        if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,60}", name) and os.path.isfile(path) and not os.path.islink(path):
+            kept.append(name)
+            size += min(os.path.getsize(path), SKILL_LIMIT)
+    left = names[SKILL_MAX:]
+    line = "%d skills, %d characters: %s" % (len(kept), size, ", ".join(kept) if kept else "none")
+    if left:
+        line += "; left out by the limit of %d: %s" % (SKILL_MAX, ", ".join(left[:12]))
+    return line
+
+
 def kit_skills(code_dir, listing):
     """The text of the kit's own skills named in SDLCA_KIT_SKILLS (names of files under templates/skills/, without .md, separated by spaces or
     colons). They are the kit's text, so they are trusted like the prompt; they are capped. Prompt text, not installed files."""
@@ -121,6 +151,19 @@ def main():
         if chosen:
             sys.stdout.write("%s v%d: %s\n" % (chosen["name"], chosen["version"], why))
         return
+    if len(sys.argv) == 2 and sys.argv[1] == "--skills":
+        # One line for the handler's log and trace: which kit skills this turn loads, and how big they are.
+        try:
+            event = json.loads(sys.stdin.read().strip())
+            owner = os.environ["OWNER"]
+            registry = route.read_registry(os.path.join(route.spawn_home(), "worlds.json"))
+            world = route.find_world(event, owner, registry, os.environ.get("ACCOUNT") or owner)
+            code = os.environ.get("SDLCA_CODE_DIR") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            chosen, _ = chosen_role(event, world, code)
+        except (ValueError, KeyError, route.DamagedRegistry):
+            return
+        sys.stdout.write(skills_line(code, skill_list(chosen, os.environ)) + "\n")
+        return
     if len(sys.argv) == 3 and sys.argv[1] == "--guides":
         sys.stdout.write(guides(sys.argv[2], os.environ.get("SDLCA_WORLD_GUIDES", "")))
         return
@@ -172,10 +215,7 @@ def main():
     }
     out = render(template, values)
     chosen, why = chosen_role(event, world, code_dir)
-    listing = os.environ.get("SDLCA_KIT_SKILLS", "")
-    if chosen:  # the persona's skills come first, then the account's own list: nothing the owner chose is dropped
-        listing = " ".join(role.skill_names(chosen, listing))
-    skills = kit_skills(code_dir, listing)
+    skills = kit_skills(code_dir, " ".join(skill_list(chosen, os.environ)))
     if skills:
         out = out.rstrip("\n") + "\n\nKit skills (the kit's own instructions for tasks you may be asked to do):\n\n" + skills + "\n"
     if chosen:
