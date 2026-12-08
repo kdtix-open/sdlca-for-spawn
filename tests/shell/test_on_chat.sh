@@ -1023,6 +1023,8 @@ TEXT="@@alice_helper [holder] you are the prover on card #67 SECRETWORD"; run "$
 check "the log names the persona the header chose, over the tag" grep -q "ROLE prover v[0-9]*: the header of #67 names you its prover" "$ACC/handler.log"
 check "  and holds no chat text" bash -c "! grep -q SECRETWORD '$ACC/handler.log'"
 check "the agent's prompt has the provers section" grep -q "Your role this turn: prover" "$SHIM_OUT/prompt.txt"
+check "the log says which skills the role loaded and how many characters" grep -q "SKILLS [0-9]* skills, [0-9]* characters: play-test-a-plate, check-a-hud-layout, report-what-i-did-not-see" "$ACC/handler.log"
+check "  the trace has the skills size" grep -q '"ev":"skills","chars":[0-9]*' "$ACC/trace.jsonl"
 : > "$ACC/handler.log"; rm -f "$SHIM_OUT/prompt.txt"
 printf 'SDLCA_ROLES=off\n' >> "$ACC/env"
 TEXT="@@alice_helper [prover] card #67"; run "$(event chat_mention @alice ',"relatedGameId":"app-111","id":"evt-role2"')"; unset TEXT

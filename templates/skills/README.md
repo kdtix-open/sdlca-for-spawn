@@ -12,7 +12,8 @@ Name them in the account's env file, `accounts/<account>/env`, separated by spac
 SDLCA_KIT_SKILLS="card-loop play-test-a-plate look-from-a-spot"
 ```
 
-- **Up to 6 names**, and a skill is cut at 4000 characters (the cut is marked in the prompt). Every skill you name adds its text to every turn, so name only the ones you use.
+- **Up to 6 names**, and a skill is cut at 4000 characters (the cut is marked in the prompt). Every skill that a turn loads adds its text to that turn, so name only the ones you use.
+- **Which turn loads which.** A turn with a **role** (a holder, prover or crew ping) loads that persona's skills, listed in its file in `templates/personas/`, then `SDLCA_SKILLS_ALWAYS`. A turn with **no role** (a builder's request, a status question) loads `SDLCA_KIT_SKILLS`, then `SDLCA_SKILLS_ALWAYS`. So `SDLCA_KIT_SKILLS` is the list for plain requests, and a role turn is not made bigger by it. The handler log shows what a turn loaded: `SKILLS 3 skills, 7745 characters: card-loop, look-from-a-spot, hud-for-touch`.
 - **A name is the file name without `.md`**, in lower case with digits and hyphens. A name that matches no file is skipped without a message, so a typo does nothing. (`press-to-show` is a step verb, not a skill.)
 - **It applies to the next event.** The handler reads the env file for each event, so there is nothing to restart.
 - **Skills are the kit's own text**, trusted like the rest of the prompt. A world's own guide (`SDLCA_WORLD_GUIDES`) is different: it comes from people who can push to the world, so the prompt marks it as data that cannot loosen the kit's rules.
