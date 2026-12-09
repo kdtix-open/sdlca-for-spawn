@@ -10,6 +10,6 @@
     "lint": "bash scripts/lint.sh"
   },
   "dependencies": {
-    "playwright-core": "^1.65.1"
+    "playwright-core": "^1.65.2"
   }
 }
