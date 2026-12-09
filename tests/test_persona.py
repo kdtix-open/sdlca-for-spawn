@@ -166,3 +166,14 @@ class PersonaTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CardLoopSkillTests(unittest.TestCase):
+    def test_card_loop_tells_a_holder_to_make_a_spot_when_the_card_has_none_and_fits_its_limit(self):
+        path = os.path.join(helpers.ROOT, "templates", "skills", "card-loop.md")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("If the card has no spot, make one", text)
+        self.assertIn("Never push `try` without a spot", text)
+        self.assertIn("--spot x,y,z --face x,y,z", text)  # the flags sdlca-card try accepts when there is no spot file
+        self.assertLessEqual(len(text), 4000, "a skill is cut at 4000 characters")
