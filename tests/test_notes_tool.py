@@ -47,8 +47,7 @@ class NotesToolTests(unittest.TestCase):
                                   "w2": {"address": "@alice/bare", "clone_path": os.path.join(base, "bare"), "accounts": ["alice"]},
                                   "w3": {"address": "@bob/other", "clone_path": self.other, "accounts": ["bob"]}}}, handle)
         os.makedirs(os.path.join(base, "bare"))
-        self.env = {"ACCOUNT": "alice", "OWNER": "alice", "SDLCA_SPAWN_HOME": self.home, "ACC": self.acc,
-                    "SDLCA_NOTES_ASSISTED_BY": "Claude Code test-model"}
+        self.env = {"ACCOUNT": "alice", "OWNER": "alice", "SDLCA_SPAWN_HOME": self.home, "ACC": self.acc}
 
     def run_tool(self, *args, stdin=None, env=None):
         full = dict(self.env)
@@ -101,8 +100,7 @@ class NotesToolTests(unittest.TestCase):
         self.assertRegex(text, r"## \d{4}-\d\d-\d\d \d\d:\d\d · Claude session sdlca-for-spawn \(AI\) → Savi: a title\nthe body line\nSigned: Claude session sdlca-for-spawn \(AI\), ")
         self.assertIn("first entry", text)  # appended, nothing replaced
         message = git(self.other, "log", "-1", "--format=%B")
-        self.assertIn("Assisted-by: Claude Code test-model", message)
-        self.assertNotIn("Signed-off-by", message)
+        self.assertEqual(message.strip(), "notes: a title")  # a plain message: no Assisted-by, no Co-Authored-By, no Signed-off-by
 
     def test_dry_run_shows_the_entry_and_changes_nothing(self):
         before = git(self.clone, "rev-parse", "HEAD")
@@ -112,10 +110,8 @@ class NotesToolTests(unittest.TestCase):
         self.assertEqual(git(self.clone, "rev-parse", "HEAD"), before)
         self.assertEqual(git(self.clone, "status", "--porcelain"), "")
 
-    def test_post_refuses_without_disclosure_with_a_token_shaped_body_or_for_a_missing_file(self):
-        no_ai = self.run_tool("post", "@alice/game-1", "t", stdin="x", env={"SDLCA_NOTES_ASSISTED_BY": ""})
-        self.assertEqual(no_ai.returncode, 1)
-        self.assertIn("SDLCA_NOTES_ASSISTED_BY", no_ai.stderr)
+    def test_post_needs_no_disclosure_variable_and_refuses_a_token_shaped_body_or_a_missing_file(self):
+        self.assertNotIn("SDLCA_NOTES_ASSISTED_BY", self.run_tool("post", "@alice/game-1", "--dry-run", "t", stdin="x").stderr)
         secret = self.run_tool("post", "@alice/game-1", "t", stdin="here: sak_" + "a" * 20)
         self.assertEqual(secret.returncode, 1)
         self.assertIn("token", secret.stderr)
