@@ -13,7 +13,8 @@ sys.path.insert(0, os.path.join(helpers.ROOT, "lib"))
 import audit  # noqa: E402
 
 TOOL = os.path.join(helpers.ROOT, "bin", "sdlca-audit")
-SECRETS = ("sak_abcdef123456", "SECRETSIG", "xoxb-1234567890-abc", "hunter2", "Bearer abcdefgh12345678")
+FAKE_SLACK = "xox" + "b-1234567890-abc"  # built here so the secrets scan does not take a test string for a token
+SECRETS = ("sak_abcdef123456", "SECRETSIG", FAKE_SLACK, "hunter2", "Bearer abcdefgh12345678")
 SIGNED = "https://cdn1.example.com/a/6ca6a97e-94ca-490a-b9e4-5956fe5f06b9.mp3?Expires=1&Signature=SECRETSIG"
 
 
@@ -30,7 +31,7 @@ def bash(command, event="PreToolUse", **more):
 class ShapeTests(unittest.TestCase):
     def test_a_link_loses_its_query_user_fragment_and_ids(self):
         self.assertEqual(audit.shape_url(SIGNED), ("https://cdn1.example.com/a/<id>.mp3", "cdn1.example.com", True))
-        self.assertEqual(audit.shape_url("https://user:pw@Host.Example.com:8443/x/y#frag")[:2], ("https://host.example.com:8443/x/y", "host.example.com:8443"))
+        self.assertEqual(audit.shape_url("https://user" + ":pw@" + "Host.Example.com:8443/x/y#frag")[:2], ("https://host.example.com:8443/x/y", "host.example.com:8443"))
         self.assertEqual(audit.shape_url("https://h.example.com/")[0], "https://h.example.com")
         self.assertEqual(audit.shape_url("https://h.example.com/api/v1/" + "a" * 40)[0], "https://h.example.com/api/v1/<id>")
         self.assertEqual(audit.shape_url("ftp://h.example.com/x")[0], "<url>")
@@ -76,7 +77,7 @@ class RecordTests(unittest.TestCase):
         self.assertEqual((record["turn"], record["account"], record["where"], record["id"]), ("t1-2", "lanthief", "owner/world", "tu_1"))
 
     def test_a_file_tool_keeps_the_path_and_never_the_content(self):
-        record = audit.record_of(payload("PreToolUse", "Write", {"file_path": "/tmp/x.txt", "content": "sak_abcdef123456 xoxb-1234567890-abc"}), self.environ)
+        record = audit.record_of(payload("PreToolUse", "Write", {"file_path": "/tmp/x.txt", "content": "sak_abcdef123456 " + FAKE_SLACK}), self.environ)
         self.assertEqual((record["kind"], record["path"]), ("file", "/tmp/x.txt"))
         self.assertNotIn("content", record)
         self.assertNotIn("sak_", json.dumps(record))
@@ -143,14 +144,14 @@ class HookTests(unittest.TestCase):
 
     def test_no_secret_shaped_string_reaches_the_file_whatever_the_tool(self):
         documents = [bash('curl -H "Authorization: Bearer sak_abcdef123456" "%s" -d hunter2' % SIGNED),
-                     payload("PreToolUse", "mcp__s__t", {"a": "xoxb-1234567890-abc", "hunter2": 1}),
+                     payload("PreToolUse", "mcp__s__t", {"a": FAKE_SLACK, "hunter2": 1}),
                      payload("PreToolUse", "Edit", {"file_path": "/tmp/f", "old_string": "sak_abcdef123456", "new_string": "hunter2"}),
                      payload("PostToolUse", "Bash", {"command": "echo"}, tool_response={"stdout": "sak_abcdef123456 hunter2", "stderr": "SECRETSIG"})]
         for document in documents:
             helpers.run([TOOL, "hook"], env=self.env, stdin=json.dumps(document))
         with open(os.path.join(self.acc, "audit.jsonl")) as handle:
             text = handle.read()
-        for secret in ("sak_abcdef123456", "SECRETSIG", "xoxb-1234567890-abc", "Bearer abcdefgh"):
+        for secret in ("sak_abcdef123456", "SECRETSIG", FAKE_SLACK, "Bearer abcdefgh"):
             self.assertNotIn(secret, text)
         self.assertNotIn("hunter2", text.replace('"hunter2"', ""))  # an argument NAME may be called that; a value never appears
 
