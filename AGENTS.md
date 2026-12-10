@@ -41,7 +41,7 @@ Run both before you say a change is done. If a lint tool is missing locally the 
 ## Hard rules
 
 1. **Never add `Signed-off-by`.** Only a person certifies the Developer Certificate of Origin. If you commit for someone, tell them to add it after reviewing (`git commit -s`, or `git rebase --signoff`).
-2. **Always disclose.** Put `Assisted-by: <tool> <model>` in every commit you make, for example `Assisted-by: Claude Code claude-sonnet-5-5`. Fill in the AI assistance section of the pull request. Co-Authored-By lines your tool adds are fine, but they do not replace this. The project asks for disclosure whenever an AI tool did more than spelling, formatting, autocomplete or a mechanical rename, and a commit you make always does.
+2. **No attribution lines.** Do not add `Assisted-by`, `Co-Authored-By` or any "generated with" line to a commit message or a pull request body, and no AI-assistance section in a pull request unless the maintainer asks for it. Write a plain commit message. Rule 14 still applies to public text you write.
 3. **Never touch `LICENSE`.** Ask a person before changing `NOTICE`, `.github/`, `package.json`, `bun.lock` or this file.
 4. **No secrets.** Never read, print, log, commit or paste tokens (`sak_`, `sbk_`, `xoxb-`, `xapp-`), env files, browser session cookies, `~/.sdlca`, `~/.spawn`, or any other session, join or login credential, including values printed by `spawn client join`.
 5. **Tests use no network and no real accounts.** Use the shims in `tests/shims/` and temporary directories.
