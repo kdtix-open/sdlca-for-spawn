@@ -6,8 +6,8 @@ Suno (suno.com) makes songs from ideas, lyrics or audio. It publishes an MCP ser
 
 1. Copy this folder: `cp -r <kit>/templates/extensions/suno ~/.sdlca/spawn/extensions/suno`, then `sdlca-ext validate ~/.sdlca/spawn/extensions/suno`.
 2. `sdlca-ext enable <account> suno`, then `sdlca-ext mcp-config <account> --write` (it makes `accounts/<account>/mcp.json`; add `--force` to replace one).
-3. Sign in once, from your own shell, against that same file: `claude --mcp-config ~/.sdlca/spawn/accounts/<account>/mcp.json`, then type `/mcp`, choose `suno`, and approve it in the browser. Suno's server asks for a browser sign-in, so there is no key to put in `credentials.d/`. Whether an unattended agent turn reuses that sign-in, and for how long, is not verified: test it (below).
-4. List the server's real tool names (in the same session, `/mcp` then `suno`), then allow only the ones you want, as `mcp__suno__<tool>` rules in your `SDLCA_AGENT_CMD` next to `--mcp-config <file> --strict-mcp-config`. `sdlca-ext allow <account>` prints the broad rule `mcp__suno`, which allows every tool, including ones that change song visibility, remix permissions, and plan or credit settings. Do not use the broad rule.
+3. Sign in once, from your own shell, against that same file: `claude --mcp-config ~/.sdlca/spawn/accounts/<account>/mcp.json`, then type `/mcp`, choose `suno`, and approve it in the browser. Suno's server asks for a browser sign-in, so there is no key to put in `credentials.d/`. An unattended agent turn reused that sign-in on 2026-12-10 (see below); how long it lasts is not known.
+4. Allow it in the settings file your agent loads (`~/.claude/settings.json`, because the agent runs with `--setting-sources user`): add `"mcp__suno"` to `permissions.allow`, and keep any tool you do not want an agent to use in `permissions.deny`, as `mcp__suno__<tool>` (a deny rule beats an allow rule). The server lists about 60 tools. Some change a song's visibility or remix permissions (`audio-settings`, `audio-edit`), remove clips from playlists, start voices, or start a plan upgrade (`account-upgrade`). The broad rule allows them all unless you deny them, and the prompt's rules are only a soft guard. A narrower list is `account-me`, `account-usage`, `audio-create`, `audio-full-song`, `audio-covers-create`, `audio-extensions-create`, `sounds-create`, `audio-wait`, `audio-retrieve`, `audio-download`, `library-list` and `library-search`, each as `mcp__suno__<tool>`.
 5. Test with one short request in chat, for example "make a 20 second lo-fi loop", then read `handler.log` and the Suno library.
 
 ## What leaves your machine
@@ -17,6 +17,10 @@ What the agent sends to Suno: prompts, lyrics, style words, and any audio you gi
 ## Costs
 
 Creating music uses your Suno credits, on your plan, including Free. Check the balance at suno.com. Suno's help center says Free-plan songs are for personal, non-commercial use, and that songs made and downloaded while on a paid plan (Pro, Premier) carry commercial rights, with conditions: the terms ask that a song be downloaded through an approved channel, remixes are treated separately, and commercial rights are not a guarantee of copyright. Whether a song that an agent makes through the MCP server counts as downloaded is not verified: check Suno's terms and your plan's download rules before you distribute one, and keep your own record of what was made and when.
+
+## What it does not do
+
+It does not get a song into a Spawn world: Spawn's engine docs name no audio route, so a song stays a Suno link until a documented route is known. Downloads use a small separate allowance on the plan, so the prompt tells the agent not to download unless asked.
 
 ## Day n+1
 
