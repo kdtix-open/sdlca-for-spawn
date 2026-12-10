@@ -11,6 +11,7 @@ The kit is an unofficial community project. It is not made, reviewed or supporte
 - [Operations](operations.md): logs, upgrades and troubleshooting, plus housekeeping and health (`sdlca-doctor`, `sdlca-status`, `sdlca-replay`, `sdlca-maint`) and what to do after a power cut.
 - [Tested with](tested-with.md): the real world and mods the kit has been run against, the exact setup, and what did not work.
 - [Optional extensions](extensions.md) and [a setup walkthrough for four tools](optional-tools.md): the framework for tools and MCP servers that live outside the kit.
+- [The audit log](audit-log.md): what an agent's tools really did (extension calls, programs, download hosts), recorded by a hook with secrets removed, and how to tighten the allow list from it (`sdlca-audit`).
 - [Observability](observability.md): where a turn spent its time, with `sdlca-trace`.
 - [Looking at a world](looking-at-a-world.md): day zero and day n+1 for `sdlca-look`, the resident eye (`/spawn`), aiming, `sdlca-trace` and `sdlca-asset`. [Operations](operations.md#moving-a-guild-card) covers `sdlca-card`, the Guild card file tool.
 - [Step scripts](step-scripts.md): proof a HUD plate like a player with `sdlca-look --steps`: every verb, the click latch, examples and troubleshooting.

@@ -36,6 +36,8 @@ One line of JSON per event, in `~/.sdlca/spawn/accounts/<account>/trace.jsonl` (
 | `worlds.run` | `sdlca-worlds` | `apply` (1 or 0), and the counts of worlds listed and selected |
 | `ext.run` | `sdlca-ext run` | the extension name and the command name, written just before the command replaces the process (so no status) |
 
+The trace says where a turn spent its time. What the agent's *tools did* (which extension tools, programs and download hosts) is the separate [audit log](audit-log.md).
+
 Never in the file: chat text, a token, a file's contents. The names `ts`, `turn` and `ev` are the event's own: a fact with one of those names is dropped in all three writers (the handler's bash, the Python tools and the screenshot tool). The file is started again under a lock (`trace.jsonl.lock`) that is checked a second time inside, so two writers that both saw a large file do not lose the older lines. A value that is not a whole number is cut to 200 characters and every character outside letters, digits and `. _ : @ / -` and space becomes an underscore. `SDLCA_TRACE=0` in the account's `env` turns the trace off. Tracing never fails the thing it watches.
 
 ## Reading it
