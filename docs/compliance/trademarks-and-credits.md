@@ -32,7 +32,7 @@ This page is for anyone who wants to know how the SDLCA agent kit names other co
 - Stuff vendor names into hidden text, meta tags or topic lists. The repository's topics contain no vendor name and no Spawn name (the list is in [GitHub settings for maintainers](../maintainers/github-settings.md)). Spawn's Terms ban hidden text that uses its names (section 4(k)).
 - Show screenshots of Slack or Spawn that contain other people's content or identifiable people.
 
-Naming an AI tool in a commit, for example an `Assisted-by:` line, records how a change was made. It does not mean the tool's maker endorses this project.
+We do not put an AI tool's name in commit messages or pull request text as an attribution. Naming a tool anywhere in this project is a statement of fact and never means its maker endorses the project.
 
 ## How each name is written
 

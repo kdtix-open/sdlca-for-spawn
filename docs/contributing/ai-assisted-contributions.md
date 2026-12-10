@@ -1,14 +1,14 @@
 # AI-assisted contributions
 
-This page is for everyone who sends something to this project, and for AI agents that work on it. It says that AI-assisted work is welcome, what we ask you to disclose, who is accountable, and what happens if something goes wrong.
+This page is for everyone who sends something to this project, and for AI agents that work on it. It says that AI-assisted work is welcome, who is accountable, and what happens if something goes wrong.
 
-**Version 0.1 (first draft). Last reviewed 2026-11-17. Next review due by 2027-05-17.**
+**Version 0.2 (draft). Last reviewed 2026-12-10. Next review due by 2027-05-17.**
 
 This is a working policy. It was drafted with AI help from a comparison of other projects' policies, and it has not been reviewed by a lawyer. Some decisions are still open; they are listed at the end under [Decisions the maintainers are still making](#decisions-the-maintainers-are-still-making), and they are not settled just because the rest of the page reads firmly.
 
 ## Our position
 
-This project is built with AI agents, and most of the repository is AI-assisted. We say so openly, so disclosure here is a record of how things were made, not a stigma. We welcome AI-assisted contributions.
+This project is built with AI agents, and most of the repository is AI-assisted. We welcome AI-assisted contributions.
 
 - **People, not tools, are accountable.** A named person stands behind every change.
 - **One bar for everything.** The same standards for quality, security and licensing apply whether a change was typed by hand or generated.
@@ -19,7 +19,7 @@ We are neither against AI nor relaxed about it: use it, and take care.
 ## The short version
 
 1. You may use AI tools to write code, docs, tests and issues.
-2. Tell us when an AI tool did more than spelling, formatting, autocomplete or a mechanical rename: a section in the pull request, plus an `Assisted-by:` line in the commit.
+2. We do not ask for an AI attribution line in a commit or an AI section in a pull request. Say in plain words in the pull request how you tested the change, and what you did not.
 3. A named person owns every pull request. They have read every changed line, can explain it without AI help, and answer review comments themselves.
 4. Only a person signs off on the Developer Certificate of Origin. An AI agent never adds `Signed-off-by`.
 5. Other people's autonomous agents do not open pull requests or issues here. Our own agent accounts follow the rules below.
@@ -27,53 +27,19 @@ We are neither against AI nor relaxed about it: use it, and take care.
 7. No secrets in prompts, and no one else's Spawn content either.
 8. If something goes wrong, we start with a friendly note.
 
-## Disclose AI help
+## No attribution lines
 
-**What counts.** An AI tool did more than spelling, formatting, autocomplete or a mechanical rename. When in doubt, disclose. Nobody is penalized for honest disclosure. Hiding AI use is what we treat as a problem.
-
-### Layer 1: the pull request section
-
-The [pull request template](../../.github/PULL_REQUEST_TEMPLATE.md) has an "AI assistance" section. This is the layer that counts, because it explains the change to a human. Say:
-
-- which tool and model helped;
-- what it produced, and what you rewrote or checked by hand;
-- how you tested it, and plainly what you did not test;
-- for a large generated change, a short summary of the prompts or plan.
-
-### Layer 2: the `Assisted-by` trailer
-
-Add a trailer to each commit AI helped with:
-
-```text
-fix(runtime): free the world lock when a turn times out
-
-Assisted-by: Claude Code claude-sonnet-5-5
-Signed-off-by: Alice Example <alice@example.com>
-```
-
-To add both lines from a terminal, give the second line as a second message:
-
-```bash
-git commit -s -m "docs: fix typo in the quick start" -m "Assisted-by: Claude Code claude-sonnet-5-5"
-```
-
-If you edit on GitHub's website, type the `Assisted-by:` line and your `Signed-off-by:` line in the commit description box.
-
-The form is `Assisted-by: <tool> <model or version>`. If almost all of a change was generated, `Generated-by:` with the same value is also fine. The trailer is machine-readable provenance. By itself it is a weak signal: the Linux kernel dropped its own `Assisted-by` tag in October 2026 after finding that only about one commit in ten carried it ([commit message](https://github.com/torvalds/linux/commit/1e035297ff)). That is why the pull request section matters more.
-
-**`Co-Authored-By` lines.** Many agent tools add `Co-Authored-By` lines by default. We accept them. You do not need to remove them, and we do not require them. They do not replace the section and the `Assisted-by` trailer. Practice varies across projects: some projects forbid AI co-author trailers, for example [Kubernetes](https://www.kubernetes.dev/docs/guide/pull-requests/#ai-guidance) and [Mesa](https://gitlab.freedesktop.org/mesa/mesa/-/blob/main/docs/submittingpatches.rst), while others accept them. Never add a `Co-Authored-By` line for a person who did not take part.
-
-**Naming a tool is provenance, nothing more.** It is a statement of fact. It does not mean the tool's maker, or Spawn, endorses this project.
+The maintainers decided on 2026-12-10 that this project does not use `Assisted-by`, `Co-Authored-By` or similar lines in commits, and no AI section in pull requests. Write a plain commit message. What matters is the accountable person (below), how the change was tested, and that nothing is copied that we cannot license.
 
 ### Issues, discussions and comments
 
-The issue forms ask whether an AI tool helped. Mark any text you copied from an AI tool as a quote. Do not paste raw AI replies as your own words. Maintainers may apply these labels to help sort things: `ai-assisted`, `agent-authored`, `needs-human-explanation`, `hard-to-review` and `ai-disclosure-missing`. See [triage and labels](../community/triage-and-labels.md).
+Mark any text you copied from an AI tool as a quote. Do not paste raw AI replies as your own words. Maintainers may apply these labels to help sort things: `ai-assisted`, `agent-authored`, `needs-human-explanation` and `hard-to-review`. See [triage and labels](../community/triage-and-labels.md).
 
 ## A person is accountable
 
 - Every pull request has one named accountable person, either the author or the person who directs and reviews an agent.
 - They have read every changed line, can explain it in their own words without an AI, and will answer review comments themselves. Pasting a raw agent reply as a review response is not enough; quoting a draft is fine if you label it.
-- Maintainers follow the same rules. We disclose too.
+- Maintainers follow the same rules.
 - New contributors are welcome to start small. We keep `good first issue` items for people who are learning, and our agent accounts do not take them. If you use an agent, please leave them for people who are learning too.
 
 ## Only people sign off (DCO)
@@ -82,8 +48,8 @@ Contributions are made under Apache-2.0 (section 5 of the [license](../../LICENS
 
 The Linux kernel states the rule bluntly, and we follow it: "AI agents MUST NOT add Signed-off-by tags." ([kernel documentation](https://docs.kernel.org/process/coding-assistants.html)). Two ways of working both end with a human sign-off:
 
-- **Mode A, a person with an assistant (the default).** Commits carry the person's name, their `Signed-off-by` and an `Assisted-by` trailer.
-- **Mode B, a project agent account.** Commits are authored by the machine account with an `Assisted-by` trailer and no `Signed-off-by` from the agent. A named maintainer adds their own sign-off when reviewing or merging.
+- **Mode A, a person with an assistant (the default).** Commits carry the person's name and their `Signed-off-by`.
+- **Mode B, a project agent account.** Commits are authored by the machine account with no `Signed-off-by` from the agent. A named maintainer adds their own sign-off when reviewing or merging.
 
 There is no automatic DCO check yet; it is planned (see the [roadmap](../community/roadmap.md)). When we build one, it will need to understand Mode B. Until then maintainers check by hand.
 
@@ -133,14 +99,14 @@ A review bot is allowed only if it is advisory: a separate, blockable account wh
 
 We go in steps, and we give you one chance to explain unless the behavior is abusive or deceptive.
 
-1. A friendly note and a label (`needs-human-explanation` or `ai-disclosure-missing`), with a link to this page. The item stays open.
+1. A friendly note and a label (`needs-human-explanation`), with a link to this page. The item stays open.
 2. If the note is ignored, the change is too hard to review as sent, or evidence is missing, we close it without a detailed review. You can reopen it once the gap is fixed.
 3. A temporary limit on the account, using GitHub's tools.
-4. For repeated violations, deliberately hiding AI use, fabricated reports or autonomous-agent abuse, a block from the project. Lying about AI use is handled under the [Code of Conduct](../../CODE_OF_CONDUCT.md).
+4. For repeated violations, fabricated reports or autonomous-agent abuse, a block from the project. Dishonest conduct is handled under the [Code of Conduct](../../CODE_OF_CONDUCT.md).
 5. If merged code may contain copied or incompatible material, we remove or rewrite it promptly, tell the people affected and record what happened.
 6. If a project agent account misbehaves, we suspend its tokens first, review its session log and post an incident note. Its human owner is accountable.
 
-To appeal, reply in the thread or use the conduct contact in the Code of Conduct. We do not publish lists of people. If we keep a list of repeat problems, it is private and has an appeal route (decision 5 below).
+To appeal, reply in the thread or use the conduct contact in the Code of Conduct. We do not publish lists of people. If we keep a list of repeat problems, it is private and has an appeal route (decision 3 below).
 
 ## Copyright, in plain words
 
@@ -160,6 +126,7 @@ This is a short guide, not legal advice. Ask a lawyer about your own situation, 
 
 | Version | Date | Change |
 |---|---|---|
+| 0.2 | 2026-12-10 | Removed the AI disclosure layers (the pull request section, the `Assisted-by` trailer, `Co-Authored-By` handling) and decisions 2 and 3: the maintainers decided not to use attribution lines. |
 | 0.1 | 2026-11-17 | First draft, revised the same day before publication: the label for changes that are hard to review is `hard-to-review`, the limit with one maintainer is stated, the amendment minimum is 14 days, and the commit command is shown. |
 
 ## Decisions the maintainers are still making
@@ -169,13 +136,11 @@ These are not settled. Until they are, the "today" column is what we do.
 | # | Question | Today | Why it is open |
 |---|---|---|---|
 | 1 | Which legal stance on the DCO for AI output: "a person certifies after review" or "decline AI output"? | We follow "a person certifies" (kernel, Apache Software Foundation). | It is a risk decision for the owner, and counsel has not reviewed it. |
-| 2 | Name the model in trailers, or use a vendor-neutral `Assisted-by: LLM`? | Name the tool and model. | The kernel and Mesa went vendor-neutral to avoid advertising; recording the model helps reproducibility and security triage. |
-| 3 | Accept default `Co-Authored-By` lines from AI tools, and should we rewrite them to `Assisted-by`? | Accepted as they are. | Other projects forbid them; rewriting at merge time is a maintainer effort. |
-| 4 | Gate first-time contributors (vouching or a pull request cap)? | No gate. | We want newcomers welcome. We keep the switches (collaborator-only pull requests and issues, caps, interaction limits) in reserve for a spike of low-quality items. |
-| 5 | A public list of people who broke the policy, or a private list? | No public list. | A public list raises privacy and defamation risks; a private one needs an appeal route. |
-| 6 | Who owns each project agent account? | Not published. | Each needs a named person, and GitHub allows one free machine account per person. |
+| 2 | Gate first-time contributors (vouching or a pull request cap)? | No gate. | We want newcomers welcome. We keep the switches (collaborator-only pull requests and issues, caps, interaction limits) in reserve for a spike of low-quality items. |
+| 3 | A public list of people who broke the policy, or a private list? | No public list. | A public list raises privacy and defamation risks; a private one needs an appeal route. |
+| 4 | Who owns each project agent account? | Not published. | Each needs a named person, and GitHub allows one free machine account per person. |
 
-Other gaps we know about: we have not reviewed any AI provider's terms; there is no automatic DCO check, and no check that agent pull requests carry the trailer and the section; and the squash-merge settings may drop the trailers on individual commits, which we still need to check.
+Other gaps we know about: we have not reviewed any AI provider's terms; there is no automatic DCO check.
 
 ## Where this comes from
 
