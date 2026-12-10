@@ -425,5 +425,18 @@ class NamesTests(Base):
                 ext.load(self.home, bad)
 
 
+class ShippedStarterTests(unittest.TestCase):
+    def test_the_suno_starter_validates_has_no_key_and_names_only_suno_s_server(self):
+        folder = os.path.join(helpers.ROOT, "templates", "extensions", "suno")
+        errors, _, _ = ext.validate(folder)
+        self.assertEqual(errors, [])
+        with open(os.path.join(folder, "extension.json"), encoding="utf-8") as handle:
+            manifest = json.load(handle)
+        self.assertEqual(manifest["credentials"], [])
+        self.assertEqual(manifest["mcp"], {"suno": {"type": "http", "url": "https://api.suno.com/mcp"}})
+        with open(os.path.join(folder, "prompt.md"), encoding="utf-8") as handle:
+            self.assertIn("at most 3 tracks", handle.read())
+
+
 if __name__ == "__main__":
     unittest.main()
