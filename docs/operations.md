@@ -595,7 +595,7 @@ bin/sdlca-asset alice @owner/world /tmp/card64a.png
 bin/sdlca-card alice @owner/world 64 try --line "..." --note "..." --media https://www.spawn.co/cdn/value.<sha256>.png --push
 ```
 
-- `sdlca-asset` takes a PNG, JPEG or WebP of at most 4 MB, as well as a model. The file's own first bytes decide what it is, never its name.
+- `sdlca-asset` takes a PNG, JPEG or WebP of at most 4 MB, an MP3 sound of at most 10 MB, and a model. The file's own first bytes decide what it is, never its name. An agent's picture or sound must be a file under `/tmp`, because the address is public. A sound is served as `/cdn/value.<sha256>.mp3`; what Spawn documents for sounds is in [Where Spawn documents things](spawn-docs-map.md).
 - **Inside an agent turn the picture must be a file under `/tmp`** (where a look saves it), because the address is public. A person at a terminal can carry a picture from anywhere.
 - The picture is stored with the world's assets and not in its git files. Anyone who knows the address can fetch it, and Spawn screens it. A look shows the world as it was at that moment, so a card's picture is evidence, not a promise.
 - A push with `--media` and no `--note` shows on the card as "see attached".

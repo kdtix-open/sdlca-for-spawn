@@ -49,6 +49,7 @@ USAGE = (
     "       sdlca-body <account> --carry <file.glb> --world <@owner/world> [--apply] [--wait <seconds>]\n"
     "(sdlca-body --help has the details)"
 )
+MAX_AUDIO_BYTES = 10 * 1024 * 1024  # a short sound; Spawn names a per-kind cap (object_too_large) and has the last word
 MAX_IMAGE_BYTES = 4 * 1024 * 1024  # Spawn's guide says a picture is at most 4 MB; Spawn has the last word
 MAX_MODEL_BYTES = 25 * 1024 * 1024  # the largest model file this tool will carry; Spawn has the last word
 DIRECT_LIMIT = 4_400_000  # a file up to this size rides in the request of the carry door; Spawn's limit is 4.5 MB for the whole request
@@ -210,6 +211,25 @@ def sniff_image(data):
         return "JPEG", "image/jpeg", "jpg"
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "WebP", "image/webp", "webp"
+    return None
+
+
+def sniff_audio(data):
+    """(kind, content type, extension) for an MP3 from the file's own first bytes (never from its name), or None. An MP3 starts with an ID3v2
+    tag ("ID3", a version below 5, and a size whose four bytes keep their top bit clear) or with an MPEG audio frame header (eleven set bits,
+    then a version, a layer and a bitrate and sample rate that are in use). Spawn's carry door names sounds value.<sha256>.mp3 and takes
+    Content-Type audio/mpeg (its own openapi.json example); .wav, .ogg and .flac are documented too and are not carried here yet."""
+    if len(data) < 10:
+        return None
+    if data[:3] == b"ID3":
+        if data[3] in (2, 3, 4) and all(byte < 0x80 for byte in data[6:10]):
+            return "MP3", "audio/mpeg", "mp3"
+        return None
+    if data[0] == 0xFF and (data[1] & 0xE0) == 0xE0:
+        version, layer = (data[1] >> 3) & 3, (data[1] >> 1) & 3
+        bitrate, rate = (data[2] >> 4) & 15, (data[2] >> 2) & 3
+        if version != 1 and layer != 0 and bitrate not in (0, 15) and rate != 3:
+            return "MP3", "audio/mpeg", "mp3"
     return None
 
 
@@ -389,18 +409,20 @@ def read_model(path):
 
 
 def read_carry(path, env):
-    """What the carry door may send: a glTF binary model, or a PNG, JPEG or WebP picture of at most 4 MB (a card's look picture). Returns
+    """What the carry door may send: a glTF binary model, a PNG, JPEG or WebP picture of at most 4 MB (a card's look picture), or an MP3 sound of at most 10 MB. Returns
     (bytes, found) where found is None for a model and the picture's (kind, content type, extension) otherwise. The file's own first bytes decide
     which, never its name. Inside an agent turn a picture must be a real path under /tmp (where the prompt tells it to keep pictures), because
     the address it gets is public: it cannot publish some other picture from the disk."""
     data = read_plain_file(path, MAX_MODEL_BYTES, "file", "the 25 MB this tool carries")
-    found = sniff_image(data)
+    found = sniff_image(data) or sniff_audio(data)
     if found is None:
         return check_model(data, path), None
-    if len(data) > MAX_IMAGE_BYTES:
-        raise Refuse("%s is bigger than the 4 MB that Spawn takes for a picture" % clean(path, 200))
+    sound = found[1].startswith("audio/")
+    if len(data) > (MAX_AUDIO_BYTES if sound else MAX_IMAGE_BYTES):
+        raise Refuse("%s is bigger than the %d MB that this tool carries for %s" % (clean(path, 200), (MAX_AUDIO_BYTES if sound else MAX_IMAGE_BYTES) // (1024 * 1024),
+                                                                                  "a sound" if sound else "a picture"))
     if env.get("SDLCA_TURN_ACCOUNT") and not os.path.realpath(path).startswith("/tmp/"):
-        raise Refuse("inside an agent turn a picture to carry must be a file under /tmp (a look's picture is), not %s" % clean(path, 200))
+        raise Refuse("inside an agent turn a %s to carry must be a file under /tmp, not %s" % ("sound" if sound else "picture (a look's picture is)", clean(path, 200)))
     return data, found
 
 
@@ -1148,7 +1170,7 @@ def run(argv, env):
         world = find_world(me, opts.world)
         digest = hashlib.sha256(model).hexdigest()
         if picture:
-            say("  picture:    %s" % clean(opts.carry, 200))
+            say("  %s:%s%s" % ("sound" if picture[1].startswith("audio/") else "picture", " " * (11 - len("sound" if picture[1].startswith("audio/") else "picture")), clean(opts.carry, 200)))
             say("              %s, %d KB (%d bytes), sha256 %s..." % (picture[0], round(len(model) / 1024), len(model), digest[:16]))
         else:
             skins = glb_skins(model)
