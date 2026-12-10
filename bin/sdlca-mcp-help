@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Ask Claude Code for the help text of every tool an MCP server offers, so the person who runs the kit (and the skills we write) can say what each
+# tool is for and what it expects, from the server's own words and not from a guess. It calls NO tool of that server: it lets Claude load the tool
+# definitions (name, description, annotations such as read-only or destructive, parameters, types, required, limits) and print them back. A run costs
+# one short model turn and no credits of the server's service.
+# usage: sdlca-mcp-help <account> <server> [--out <file>] [--dry-run]
+#   <account>   whose mcp.json is used (~/.sdlca/spawn/accounts/<account>/mcp.json, the file `sdlca-ext mcp-config --write` makes). Its content is
+#               passed to claude and never read here. The server's sign-in is the one Claude Code already stored for you (see docs/extensions.md).
+#   <server>    the server name in that file (for example suno)
+#   --out       write the report to this file (mode 0600) as well as printing it. Without it, it only prints.
+#   --dry-run   print the claude command that would run and stop
+# The report is the model's copy of the definitions: check a quoted limit against the server's own listing before you rely on it. Not for an agent turn.
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
+refuse_in_turn "sdlca-mcp-help"
+USAGE="usage: sdlca-mcp-help <account> <server> [--out <file>] [--dry-run]"
+ACCOUNT="" SERVER="" OUT="" DRY=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -h | --help) usage_header "$0"; exit 0 ;;
+    --dry-run) DRY=1 ;;
+    --out) [ "$#" -ge 2 ] || die "$USAGE"; OUT="$2"; shift ;;
+    -*) die "$USAGE" ;;
+    *) if [ -z "$ACCOUNT" ]; then ACCOUNT="$1"; elif [ -z "$SERVER" ]; then SERVER="$1"; else die "$USAGE"; fi ;;
+  esac
+  shift
+done
+[ -n "$ACCOUNT" ] && [ -n "$SERVER" ] || die "$USAGE"
+valid_account_name "$ACCOUNT" || die "invalid account name '$ACCOUNT'"
+[[ "$SERVER" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || die "invalid server name '$SERVER' (letters, digits, - and _)"
+MCP="$SDLCA_SPAWN_HOME/accounts/$ACCOUNT/mcp.json"
+[ -f "$MCP" ] || die "no mcp.json for $ACCOUNT (run: sdlca-ext mcp-config $ACCOUNT --write)"
+PROMPT="List every tool of the MCP server named '$SERVER' and give me its own help text, so I can learn what each tool is for.
+Use ToolSearch to load the definitions (try the query '+$SERVER', then select: the exact names until you have them all). Do NOT call any of the server's tools.
+For each tool print a section, in this form and nothing else:
+### <tool name>
+Annotations: <read-only, destructive, open-world, or none, as listed>
+Description: <the description, word for word>
+Parameters: a table of name, type, required, and the parameter's description word for word, including every enum value, default, minimum, maximum and length limit it states.
+Do not summarize, rank or add advice. If a tool has no parameters, say so. If you cannot load a definition, say which tool and why.
+Finish with one line: TOOLS: <number of tools>"
+CMD=(claude -p --setting-sources user --mcp-config "$MCP" --strict-mcp-config --allowedTools ToolSearch --max-turns 40 --output-format text "$PROMPT")
+if [ "$DRY" -eq 1 ]; then
+  printf 'would run, in an empty temporary folder:\n'
+  printf '  %s' "${CMD[@]:0:11}"
+  printf ' <the prompt: list the tool definitions of %s, call none>\n' "$SERVER"
+  exit 0
+fi
+command -v claude > /dev/null || die "claude (Claude Code) is not on PATH"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+REPORT="$WORK/report.md"
+(cd "$WORK" && "${CMD[@]}" < /dev/null) > "$REPORT" || die "claude failed (is $SERVER signed in? run claude with the same --mcp-config and /mcp)"
+[ -s "$REPORT" ] || die "claude printed nothing"
+cat "$REPORT"
+if [ -n "$OUT" ]; then
+  (umask 077 && cp "$REPORT" "$OUT")
+  printf '\nsaved to %s\n' "$OUT" >&2
+fi
