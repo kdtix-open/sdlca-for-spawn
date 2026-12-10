@@ -1,6 +1,6 @@
 # The kit's skills
 
-A skill is a short page of instructions that the kit adds to the end of your agent's prompt, so the agent knows how to do one job well. These nine are the kit's own. They are plain Markdown files in this folder, and the agent only sees the ones you name.
+A skill is a short page of instructions that the kit adds to the end of your agent's prompt, so the agent knows how to do one job well. These eleven are the kit's own. They are plain Markdown files in this folder, and the agent only sees the ones you name.
 
 This README is not a skill. The kit never loads it (a skill name is lower case, and this file is not named in any list).
 
@@ -42,6 +42,8 @@ The skills are generic on purpose. One world's plate keys or button names belong
 | [`report-what-i-did-not-see`](report-what-i-did-not-see.md) | Report what a picture does and does not show | 839 |
 | [`read-my-timings`](read-my-timings.md) | Say why a turn was slow | 759 |
 | [`fan-out`](fan-out.md) | Hand pieces of a card to sub-agents, and keep the card | 1663 |
+| [`song-card`](song-card.md) | Make a song from a card with Suno, and keep it only after a person approves | 3300 |
+| [`place-a-sound`](place-a-sound.md) | Put an approved mp3 into a world and make it play | 2000 |
 | [`hud-for-touch`](hud-for-touch.md) | Build a HUD that works on iPhone, iPad and Android browsers | 2270 |
 | [`check-a-hud-layout`](check-a-hud-layout.md) | Check a HUD by reading, arithmetic and one picture, and say what was not checked | 1922 |
 
@@ -151,6 +153,24 @@ Unverified in the running game: I did not play it.
 **Example.** A card asks for a travelling bay. The holder keeps the centerpiece, and sends one sub-agent the belt (files `belt.js`, a footprint at x 3, z 6) with a brief that names the finished look, the ids and the state keys the bay reads, and a check that shows it landed. It gives one chat line when each piece lands, then looks at the whole bay from the card's spot before pushing `try`.
 
 **Works with** the `piece-builder` helper persona (`sdlca-persona render piece-builder --for claude`). Each tool's own subagent feature is how a sub-agent is started; see [Subagent personas](../../docs/subagents.md).
+
+### song-card
+
+**What it teaches.** The two steps of a song card with the Suno extension, with a person between them. Make: read the card's song text, check lengths (title 256, style 1000, exclude 1000, lyrics 5000), call `account-usage`, then one `audio-create` per song in custom mode with a fresh `idempotency_key`, wait, push `try` with the title, attempt, clip ids and model label, and stop. Keep: only after a card line `approved: <song> clip <1|2>`, download once (`confirm: true` only when Suno says `requires_credit`), then `place-a-sound`. A `change:` line is a new make.
+
+**Use it for** a card whose text is a Suno song (a Style, a dashed line, tagged lyrics).
+
+**Example.** Card note: `approved: The Last Fare clip 2`. The agent downloads clip 2 once, fetches the link into /tmp with one `curl`, and places it as `place-a-sound` says.
+
+**Needs** the Suno extension enabled and allowed (`mcp__suno`, or the narrower `mcp__suno__audio-create`, `-wait`, `-listen`, `-download`, `account-usage`), `Bash(curl *)` limited to Suno's download host if you can, and the `sdlca-asset` allowance.
+
+### place-a-sound
+
+**What it teaches.** Putting an approved mp3 into a world as a looping sound: check the file, `sdlca-asset --dry-run` then for real, check the `/cdn/` address answers 200 `audio/mpeg`, put the `audio` field on a thing at the card's pin, one commit named for the card, check what can be checked without ears, push `try`.
+
+**Use it for** a card that says its sound was approved, with the mp3 in /tmp.
+
+**Needs** `Bash(<kit>/bin/sdlca-asset *)` and the world's own guide for which files hold the sound.
 
 ### hud-for-touch
 

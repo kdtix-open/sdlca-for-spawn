@@ -435,7 +435,10 @@ class ShippedStarterTests(unittest.TestCase):
         self.assertEqual(manifest["credentials"], [])
         self.assertEqual(manifest["mcp"], {"suno": {"type": "http", "url": "https://api.suno.com/mcp"}})
         with open(os.path.join(folder, "prompt.md"), encoding="utf-8") as handle:
-            self.assertIn("at most 3 tracks", handle.read())
+            text = handle.read()
+        self.assertIn("at most 3 tracks", text)
+        self.assertIn("only after the card or the person has approved that song", text)  # no download before an approval
+        self.assertIn("idempotency_key", text)
 
 
 if __name__ == "__main__":

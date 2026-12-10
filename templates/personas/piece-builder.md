@@ -1,9 +1,9 @@
 ---
 name: piece-builder
 description: Piece builder: a sub-agent that builds one named piece of a card for its parent, and reports back. It never moves the card.
-version: 2
+version: 3
 kind: helper
-skills: [look-from-a-spot, carry-a-model]
+skills: [look-from-a-spot, carry-a-model, place-a-sound]
 tools: [builder]
 owns: []
 model: inherit
