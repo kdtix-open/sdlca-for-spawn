@@ -1,0 +1,14 @@
+{
+  "name": "suno",
+  "version": "0.1.0",
+  "summary": "Write songs, covers, extends and loops with Suno's own MCP server. Not endorsed by Suno.",
+  "homepage": "https://help.suno.com/en/categories/2817153-suno-mcp",
+  "license": "Apache-2.0",
+  "maintainer": "the person who runs this kit",
+  "inject": "wrapper",
+  "commands": [],
+  "credentials": [],
+  "mcp": {
+    "suno": { "type": "http", "url": "https://api.suno.com/mcp" }
+  }
+}

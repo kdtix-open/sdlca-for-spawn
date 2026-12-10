@@ -79,6 +79,10 @@ We did not run steps 1 and 2 ourselves; 3 and 4 are what the framework checks. A
 
 Enable it, write `mcp.json`, and allow `mcp__context7`. It needs no key.
 
+### Suno (a starter folder in the kit)
+
+Suno's own MCP server (`https://api.suno.com/mcp`, HTTP) writes songs, covers, extends and loops in the owner's Suno account. Unlike the four above, a ready starter ships in the kit: `templates/extensions/suno/` (manifest, README, prompt). Copy it to `~/.sdlca/spawn/extensions/suno`, validate, enable, write `mcp.json`, then sign in once with `claude --mcp-config <mcp.json>` and `/mcp`. It has no key: Suno asks for a browser sign-in. What was run: the folder validates (a test keeps it valid). What was **not** run: a sign-in, an unattended turn reusing that sign-in, any song, and getting audio into a Spawn world (unknown). Do not allow the broad `mcp__suno` rule: list the server's tool names after you sign in and allow only the creating and reading ones. Songs spend the owner's credits, and Suno's help center says Free-plan songs are for personal, non-commercial use while songs made and downloaded on a paid plan carry commercial rights, with conditions (an approved download channel, remixes treated separately): whether a song an agent makes through the MCP server counts as downloaded is not verified.
+
 ## Putting it together in the account's settings
 
 `SDLCA_MCP_FILE` below is a name chosen for this example, in the account's own env file. The kit does not read it; only your agent command does, through the shell.
