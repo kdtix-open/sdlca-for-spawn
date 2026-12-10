@@ -1,0 +1,95 @@
+#!/usr/bin/env -S python3 -I -B
+# SPDX-License-Identifier: Apache-2.0
+"""The audit log of what an agent turn's tools did, and what to tighten from it.
+
+usage: sdlca-audit settings                       print the "hooks" block to merge into the agent's settings file (nothing is edited)
+       sdlca-audit report <account> [--since <hours>] [--json]   what the agent really used: tools, extension tools, programs, hosts
+       sdlca-audit suggest <account> [--since <hours>]           candidate allow rules for exactly that, broad ones flagged
+       sdlca-audit hook                           what Claude Code runs around each tool call (reads its JSON on stdin; never prints, always exits 0)
+
+The hook writes one line of JSON per tool call (before it: "attempt", after it: "done") to ~/.sdlca/spawn/accounts/<account>/audit.jsonl (mode 0600,
+rotated at SDLCA_AUDIT_MAX_KB, default 8192, to audit.jsonl.1). A line has the tool, the extension server and tool, the names (never the values) of
+its arguments, a shell command with every link cut to scheme://host/path-shape (no query, ids as <id>) and every header, body and token taken out,
+the programs and hosts it named, and afterward whether it finished, how many bytes came back and how long it took. A result's text is never kept.
+SDLCA_AUDIT=0 turns it off. It is a record, not a guard: it blocks and changes nothing. An agent that may write any file may also write this
+one, so limit its Write and Edit rules to the clone and /tmp. report and suggest are for the person who runs the kit, not for an agent turn.
+Full guide: docs/audit-log.md
+"""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+import audit  # noqa: E402
+import home as kit_home  # noqa: E402
+
+USAGE = "usage: sdlca-audit settings | report <account> [--since <hours>] [--json] | suggest <account> [--since <hours>] | hook   (try --help)"
+
+
+def die(message):
+    sys.stderr.write("sdlca-audit: %s\n" % message)
+    sys.exit(2)
+
+
+def folder_of(account):
+    if not kit_home.ACCOUNT_RE.match(account or ""):
+        die("an account name is lower case letters, digits, - and _ (got %r)" % (account or "")[:40])
+    path = os.path.join(kit_home.spawn_home(), "accounts", account)
+    if not os.path.isdir(path):
+        die("there is no account folder for %s" % account)
+    return path
+
+
+def parse(args):
+    """(account, hours, as_json) from `<account> [--since <hours>] [--json]`."""
+    account, hours, as_json, index = None, 24, False, 0
+    while index < len(args):
+        arg = args[index]
+        if arg == "--json":
+            as_json = True
+        elif arg == "--since":
+            index += 1
+            value = args[index] if index < len(args) else ""
+            if not value.isdigit() or not 0 <= int(value) <= 24 * 365:
+                die("--since takes a whole number of hours (0 means all time)")
+            hours = int(value)
+        elif arg.startswith("-") or account is not None:
+            die(USAGE)
+        else:
+            account = arg
+        index += 1
+    if account is None:
+        die(USAGE)
+    return account, hours, as_json
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] in ("-h", "--help"):
+        sys.stdout.write(__doc__)
+        return 0 if len(argv) >= 2 else 2
+    command = argv[1]
+    if command == "hook":  # runs inside an agent turn: nothing may be printed and nothing may fail
+        audit.hook(sys.stdin, os.environ)
+        return 0
+    if command == "settings":
+        sys.stdout.write(audit.settings_snippet("%s hook" % os.path.abspath(__file__)) + "\n")
+        return 0
+    if command not in ("report", "suggest"):
+        die(USAGE)
+    if os.environ.get("SDLCA_TURN_ACCOUNT"):
+        die("%s is for the person who runs the kit, not for an agent turn" % command)
+    account, hours, as_json = parse(argv[2:])
+    records = audit.load(folder_of(account), int((time.time() - hours * 3600) * 1000) if hours else 0)
+    summary = audit.summarize(records)
+    if command == "suggest":
+        sys.stdout.write(audit.suggest(summary) + "\n")
+    elif as_json:
+        import json
+        sys.stdout.write(json.dumps(summary, indent=2) + "\n")
+    else:
+        sys.stdout.write(audit.render_report(summary, hours) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
