@@ -1119,6 +1119,62 @@ class CarryTests(BodyCase):
         self.assertIn("--wear %s --apply" % self.address, result.stdout)
         self.assertNoToken(result)
 
+    def make_mp3(self, size=40000):
+        self.glb = b"ID3\x04\x00\x00\x00\x00\x00\x00" + bytes((i * 7) % 256 for i in range(size))
+        self.sha = hashlib.sha256(self.glb).hexdigest()
+        self.name = "value.%s.mp3" % self.sha
+        self.address = "https://www.spawn.co/cdn/" + self.name
+        self.path = os.path.join(self.folder, "loop.mp3")
+        with open(self.path, "wb") as handle:
+            handle.write(self.glb)
+
+    def test_an_mp3_goes_up_as_a_sound_under_its_own_hash_with_the_audio_type(self):
+        self.make_mp3()
+        self.answer("PUT", self.assets + self.name, (201, self.carried()))
+        result = self.body("--carry", self.path, "--world", "@alice/game-1", "--apply")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.sequence(), [("GET", "/api/agent/v1/me"), ("PUT", self.assets + self.name)])
+        _, _, auth, content_type, data = Fake.calls[1]
+        self.assertEqual((auth, content_type, data), ("Bearer " + TOKEN, "audio/mpeg", self.glb))
+        self.assertIn(self.address, result.stdout)
+        self.assertNotIn("skeleton", result.stdout)
+        self.assertNoToken(result)
+
+    def test_a_dry_run_of_an_mp3_calls_it_a_sound_and_sends_nothing(self):
+        self.make_mp3()
+        result = self.body("--carry", self.path, "--world", "@alice/game-1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.sequence(), [("GET", "/api/agent/v1/me")])
+        self.assertIn("sound:", result.stdout)
+        self.assertIn("MP3", result.stdout)
+        self.assertNoToken(result)
+
+    def test_a_file_named_mp3_that_is_not_one_is_refused_before_anything_is_sent(self):
+        self.make_mp3()
+        with open(self.path, "wb") as handle:
+            handle.write(b"this is a note, not a sound " * 50)
+        result = self.body("--carry", self.path, "--world", "@alice/game-1", "--apply")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.sequence(), [])  # not even the first read: the file is checked first
+        self.assertIn("glTF", result.stderr + result.stdout)
+
+    def test_an_mp3_over_the_cap_is_refused(self):
+        self.make_mp3(size=10 * 1024 * 1024 + 10)
+        result = self.body("--carry", self.path, "--world", "@alice/game-1", "--apply")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("10 MB", result.stderr + result.stdout)
+
+    def test_in_an_agent_turn_a_sound_must_be_a_file_under_tmp_because_its_address_is_public(self):
+        data = b"ID3\x04\x00\x00\x00\x00\x00\x00" + b"\x01" * 100
+        with tempfile.TemporaryDirectory(dir=helpers.ROOT) as elsewhere:  # not under /tmp
+            path = os.path.join(elsewhere, "loop.mp3")
+            with open(path, "wb") as handle:
+                handle.write(data)
+            with self.assertRaises(body.Refuse) as caught:
+                body.read_carry(path, {"SDLCA_TURN_ACCOUNT": "alice"})
+            self.assertIn("sound", str(caught.exception))
+            self.assertIn("under /tmp", str(caught.exception))
+            self.assertEqual(body.read_carry(path, {})[1], ("MP3", "audio/mpeg", "mp3"))  # the person at their own shell may name any file
     def test_a_big_file_goes_by_address_and_the_token_never_reaches_the_storage(self):
         self.big()
         self.script_big()
@@ -1345,6 +1401,15 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(body.sniff_image(b"RIFF\x00\x00\x00\x00WEBPVP8 ")[0], "WebP")
         for data in (b"", b"GIF89a", b"%PDF", b"RIFF\x00\x00\x00\x00WAVEfmt ", b"\x89PNG"):
             self.assertIsNone(body.sniff_image(data), data)
+
+    def test_an_mp3_is_told_apart_by_its_bytes_and_nothing_else_is_taken_for_one(self):
+        self.assertEqual(body.sniff_audio(b"ID3\x04\x00\x00\x00\x00\x00\x10" + b"x" * 20), ("MP3", "audio/mpeg", "mp3"))
+        self.assertEqual(body.sniff_audio(b"\xff\xfb\x90\x00" + b"\x00" * 20), ("MP3", "audio/mpeg", "mp3"))  # an MPEG 1 layer 3 frame, 128 kbit/s, 44.1 kHz
+        for data in (b"", b"ID3", b"ID3\x09\x00\x00\x00\x00\x00\x10", b"ID3\x04\x00\x00\x80\x00\x00\x10",  # a bad tag version, a size with its top bit set
+                     b"\xff\xd8\xff\xe0" + b"\x00" * 8, b"\xff\xf1\x50\x80" + b"\x00" * 8,  # a JPEG, an AAC frame (layer bits 00)
+                     b"\xff\xfb\xf0\x00" + b"\x00" * 8, b"\xff\xfb\x9c\x00" + b"\x00" * 8,  # bitrate 1111, sample rate 11
+                     b"RIFF\x00\x00\x00\x00WAVEfmt ", b"OggS" + b"\x00" * 10, b"just some text, named a.mp3"):
+            self.assertIsNone(body.sniff_audio(data), data)
 
     def test_embedded_data_is_named(self):
         self.assertEqual(body.metadata_notes("PNG", png_bytes()), [])
