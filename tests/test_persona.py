@@ -164,6 +164,39 @@ class PersonaTests(unittest.TestCase):
             self.assertNotEqual(run(*args).returncode, 0, args)
 
 
+class SongSkillTests(unittest.TestCase):
+    """The Suno song card: make, stop, and keep only after an approval line. The rules live in prose, so the tests pin the sentences that spend credits."""
+
+    def read(self, name):
+        with open(os.path.join(helpers.ROOT, "templates", "skills", name + ".md"), encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_song_card_makes_in_custom_mode_with_a_key_and_never_downloads_before_approval(self):
+        text = self.read("song-card")
+        for phrase in ("`account-usage`", "one `audio-create` per song", "custom mode", "Never send `description`", "never `max_mode`",
+                       "`idempotency_key` is `<card>-<song-slug>-<attempt>`", "newest standard label in `allowed_models`", "Do not download",
+                       "approved: <song> clip <1|2>", "change: <song> <what>", "Keep, only after `approved:`", "without `confirm`", "`confirm: true`",
+                       "Never write the link anywhere", "title 256, style 1000, exclude 1000, lyrics 5000"):
+            self.assertIn(phrase, text)
+        self.assertLessEqual(len(text), 4000, "a skill is cut at 4000 characters")
+        self.assertLess(text.index("Do not download"), text.index("Keep, only after `approved:`"))  # the make step says it before the keep step
+
+    def test_place_a_sound_needs_an_approval_checks_the_address_and_ends_at_try(self):
+        text = self.read("place-a-sound")
+        for phrase in ("approved", "--dry-run", "200 with `audio/mpeg`", "Never `eye`", "audio: {clip:", "maxDistance", "One commit, named for the card",
+                       "Push `try`, never done", "Never write a signed Suno link anywhere"):
+            self.assertIn(phrase, text)
+        self.assertLessEqual(len(text), 4000)
+
+    def test_the_holder_and_piece_builder_load_them_and_the_skill_limit_holds(self):
+        import persona
+        for name, want in (("holder", ["song-card", "place-a-sound"]), ("piece-builder", ["place-a-sound"])):
+            skills = persona.load(os.path.join(helpers.ROOT, "templates", "personas", name + ".md"))["skills"]
+            for skill in want:
+                self.assertIn(skill, skills)
+            self.assertLessEqual(len(skills), 6)
+
+
 if __name__ == "__main__":
     unittest.main()
 
