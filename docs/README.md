@@ -24,6 +24,7 @@ The kit is an unofficial community project. It is not made, reviewed or supporte
 
 ## I want to understand it
 
+- [Where Spawn documents things](spawn-docs-map.md): the platform files and the engine docs, what each covers, what the asset door and sounds say, and the rule to search them before saying "not supported".
 - [Architecture](architecture.md): the parts and the life of one message.
 - [Security model](security-model.md): who can start work, and which risks remain.
 - [Several accounts and worlds](multi-account-and-worlds.md): accounts, the registry and clones.

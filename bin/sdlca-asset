@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Upload one finished 3D model (.glb), or one picture (PNG, JPEG or WebP, at most 4 MB), to a world's assets and print the /cdn/ address
+# Upload one finished 3D model (.glb), one picture (PNG, JPEG or WebP, at most 4 MB) or one sound (MP3, at most 10 MB) to a world's assets and print the /cdn/ address
 # that a scene or a Guild card points at (a card's "media" link, see sdlca-card --media).
-# usage: sdlca-asset <account> <@owner/world> <model.glb|picture.png> [--dry-run]
+# usage: sdlca-asset <account> <@owner/world> <model.glb|picture.png|sound.mp3> [--dry-run]
 #
-# This is Spawn's documented asset door (PUT /api/sdk/v1/<worldId>/assets/value.<sha256>.glb or .png/.jpg/.webp, and the three-call road for a file over
+# This is Spawn's documented asset door (PUT /api/sdk/v1/<worldId>/assets/value.<sha256>.glb or .png/.jpg/.webp/.mp3, and the three-call road for a file over
 # 4.4 MB), the same one that Spawn's own upload tool uses, with the account's token. The file name is its own hash, so uploading the
 # same bytes again changes nothing ("exists"). The agent must be an editor of the world; the world must be one this account serves.
-# Needs no skeleton (a body does, a prop does not). It takes a real glTF binary or a real picture (the file's own first bytes decide, never its
-# name) and nothing else. Inside an agent turn a picture must be a file under /tmp, because the address is public.
+# Needs no skeleton (a body does, a prop does not). It takes a real glTF binary, a real picture or a real MP3 (the file's own first bytes decide, never its
+# name) and nothing else. Inside an agent turn a picture or a sound must be a file under /tmp, because the address is public.
 #
 # The file is stored with that world's assets under a public address (anyone who knows it can fetch it), and Spawn screens it. It does
 # not go into the world's git files, so the world's arrival budget is untouched. Upload only a model that you have looked at and that
@@ -21,7 +21,7 @@ set -euo pipefail
 case "${1:-}" in
   -h | --help) usage_header "$0"; exit 0 ;;
 esac
-[ "$#" -ge 3 ] && [ "$#" -le 4 ] || die "usage: sdlca-asset <account> <@owner/world> <model.glb|picture.png> [--dry-run]   (try --help)"
+[ "$#" -ge 3 ] && [ "$#" -le 4 ] || die "usage: sdlca-asset <account> <@owner/world> <model.glb|picture.png|sound.mp3> [--dry-run]   (try --help)"
 ACCOUNT_ARG="$1"
 WORLD="$2"
 FILE="$3"
