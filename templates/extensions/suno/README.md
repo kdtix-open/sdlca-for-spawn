@@ -20,7 +20,7 @@ Creating music uses your Suno credits, on your plan, including Free. Check the b
 
 ## What it does not do
 
-It does not get a song into a Spawn world: Spawn's engine docs name no audio route, so a song stays a Suno link until a documented route is known. Downloads use a small separate allowance on the plan, so the prompt tells the agent not to download unless asked.
+`audio-download` returns a signed link that expires in about an hour, not a file. To get a song into a Spawn world, the agent must fetch the link into `/tmp` (this needs a rule that allows `curl`, which is broad: narrow it to Suno's download host, or remove it when you are done) and then run `sdlca-asset` on the mp3, which uploads it through Spawn's documented asset door and prints a `/cdn/value.<sha256>.mp3` address. That worked on 2026-12-10 (see `docs/tested-with.md`). Playing it in the world is the world's builder's step. Each download uses one of the plan's small number of download credits, and the link is not kept, so a second try downloads again.
 
 ## Day n+1
 
