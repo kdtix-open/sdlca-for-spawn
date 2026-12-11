@@ -6,6 +6,7 @@
 #        sdlca-card <account> <@owner/world> <n> step-done "<step text or its number>" [--push]
 #        sdlca-card <account> <@owner/world> <n> lamp    <on | pin name | x,y,z> [--for <20-600 seconds, with x,y,z>] [--push]
 #        sdlca-card <account> <@owner/world> <n> try     --line "<what to look at>" [--note "<text>"] [--media <url>]... [--all-done] [--push]
+#                                                        [--stems-file <json file in the clone>]
 #                                                        [--spot-file <file in the clone> | --spot x,y,z [--face x,y,z] [--spot-name "<text>"] [--spot-do "<text>"]]
 #        sdlca-card <account> <@owner/world> <n> blocked --reason "<text>" [--by "<#n or @@agent>"] [--unblock "<text>"] [--push]
 #        sdlca-card <account> <@owner/world> <n> proof   good|needs-work [--note "<text>"] [--media <url>]... [--push]
@@ -17,6 +18,11 @@
 # list, every step done, in the same push. `step-done` flips one step and writes the whole list back (the board replaces the list on each push). The file's `by` is always this
 # account's agent. Limits (the board cuts longer text silently, so this tool refuses it instead): at most 12 steps of 120 characters, eta 40,
 # line 200, note 600, blocked-by 80, reason 400, unblock 300, at most 8 media links (/cdn/... or https://...), at most 8 spots (name 28, do 160).
+# `--stems-file` (a song card's Vibe road, for a card held by a kit agent) writes one song's stems into the card file: a JSON file in the clone,
+# {"song": "<exact title>", "mode": "two"|"twelve", "parts": [{"part": "drums", "take": 1, "audible": true, "clip": "/cdn/value.<sha256>.mp3"}]}.
+# Part names are Suno's (vocals, backing vocals, drums, bass, guitar, keyboard, percussion, strings, synth, fx, brass, woodwinds, instrumental),
+# take 1 or 2, at most 24 parts; clip is optional (a part listed but not fetched) and only the /cdn/ address sdlca-asset printed. Only those keys are
+# kept. The same song replaces its earlier entry (keys the world's form wrote on it stay) and another song's entry is left alone (at most 3 songs).
 # `lamp` lights Savi's lantern for a look at a target that is too dark to see: `on`, the name of one of the card's pins, or a point. It is written
 # into the doing card (the board reads it on any push); wait about 6 seconds after the push, then look. The `try` push puts it away, and the tool
 # refuses a `try` whose note does not say that the lamp was in the shot (it is evidence gear, not the build). `blocked` drops it too.

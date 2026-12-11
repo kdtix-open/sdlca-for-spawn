@@ -14,8 +14,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import route  # noqa: E402
 from home import spawn_home  # noqa: E402
 
-LIMITS = {"step": 120, "eta": 40, "line": 200, "note": 600, "by": 80, "reason": 400, "unblock": 300, "spot_name": 28, "spot_do": 160}
+LIMITS = {"stem_song": 120, "step": 120, "eta": 40, "line": 200, "note": 600, "by": 80, "reason": 400, "unblock": 300, "spot_name": 28, "spot_do": 160}
 MAX_STEPS, MAX_MEDIA, MAX_SPOTS = 12, 8, 8
+MAX_PARTS, MAX_SONGS = 24, 3
+STEM_PARTS = {"vocals", "backing vocals", "drums", "bass", "guitar", "keyboard", "percussion", "strings", "synth", "fx", "brass", "woodwinds", "instrumental"}
+STEM_CLIP = re.compile(r"^/cdn/value\.[0-9a-f]{64}\.mp3$")
 PIN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._'-]{0,39}$")
 VERDICTS = {"good": "good", "pass": "good", "ok": "good", "sealed": "good", "needs-work": "needs work", "needs": "needs work", "bad": "needs work", "fail": "needs work"}
 WORLD = re.compile(r"^@{1,2}[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -133,6 +136,51 @@ def need_doing(card, verb):
                         "(sdlca-card ... doing --step ... --eta ...). A card that skips the anvil is stamped as such." % (verb, card.get("status")))
 
 
+def stems_from_file(clone, rel):
+    """One song's stems for the card file, from a JSON file inside the clone: {song, mode, parts: [{part, take, audible, clip?}]}. Only these keys are kept,
+    so nothing else in the file reaches the card. A clip is the /cdn/value.<sha256>.mp3 address `sdlca-asset` printed; no other link is accepted."""
+    full = os.path.realpath(os.path.join(clone, rel))
+    if not full.startswith(os.path.realpath(clone) + os.sep) or not os.path.isfile(full):
+        raise CardError("--stems-file must be a file inside the clone")
+    try:
+        with open(full, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as err:
+        raise CardError("--stems-file is not readable JSON: %s" % err)
+    if not isinstance(data, dict) or data.get("mode") not in ("two", "twelve") or not isinstance(data.get("parts"), list):
+        raise CardError("--stems-file must be {\"song\": \"<title>\", \"mode\": \"two\"|\"twelve\", \"parts\": [...]}")
+    parts = data["parts"]
+    if not 1 <= len(parts) <= MAX_PARTS:
+        raise CardError("--stems-file lists 1 to %d parts (two takes of twelve is 24)" % MAX_PARTS)
+    out = []
+    for item in parts:
+        if not isinstance(item, dict) or item.get("part") not in STEM_PARTS or item.get("take") not in (1, 2) or isinstance(item.get("take"), bool):
+            raise CardError("each stem part needs a part name from Suno's list (%s) and take 1 or 2" % ", ".join(sorted(STEM_PARTS)))
+        row = {"part": item["part"], "take": item["take"], "audible": item.get("audible") is True}
+        if item.get("clip") is not None:
+            if not isinstance(item["clip"], str) or not STEM_CLIP.fullmatch(item["clip"]):
+                raise CardError("a stem clip must be the /cdn/value.<sha256>.mp3 address sdlca-asset printed, never a Suno link")
+            row["clip"] = item["clip"]
+        out.append(row)
+    return {"song": text(data.get("song"), "stem_song", required=True), "mode": data["mode"], "parts": out}
+
+
+def merge_stems(card, entry):
+    """Put one song's stems into the card's `stems`: an object for one song, a list for several. The same song is replaced, and the keys the
+    world's own form wrote on it (such as the near-silent choice) are kept; another song's entry is left alone."""
+    old = card.get("stems")
+    songs = [s for s in (old if isinstance(old, list) else [old] if isinstance(old, dict) else []) if isinstance(s, dict)]
+    for index, song in enumerate(songs):
+        if song.get("song") == entry["song"]:
+            songs[index] = dict(song, **entry)
+            break
+    else:
+        if len(songs) >= MAX_SONGS:
+            raise CardError("a card holds the stems of at most %d songs" % MAX_SONGS)
+        songs.append(entry)
+    card["stems"] = songs[0] if len(songs) == 1 else songs
+
+
 def spot_from_file(clone, rel):
     full = os.path.realpath(os.path.join(clone, rel))
     if not full.startswith(os.path.realpath(clone) + os.sep) or not os.path.isfile(full):
@@ -243,9 +291,12 @@ def run(argv):
         if not steps:
             raise CardError("doing needs at least one --step: your own to-do for this card (the board draws it as a progress bar)")
         eta = text(o["eta"], "eta") if "eta" in o else card.get("eta", "")
+        stems = card.get("stems")
         card = {"status": "doing", "by": by, "steps": steps}
         if eta:
             card["eta"] = eta
+        if stems:
+            card["stems"] = stems  # the stems of a song card are state the world's form and the agent share: starting work again must not drop them
     elif verb == "step-done":
         o, extra = parse(rest, set())
         push = bool(o.get("push"))
@@ -260,7 +311,7 @@ def run(argv):
         steps[hit[0]]["done"] = True
         card["steps"], card["by"] = steps, by
     elif verb == "try":
-        o, extra = parse(rest, {"line", "note", "spot-file", "spot", "face", "spot-name", "spot-do"}, {"media"})
+        o, extra = parse(rest, {"line", "note", "spot-file", "spot", "face", "spot-name", "spot-do", "stems-file"}, {"media"})
         push = bool(o.get("push"))
         if extra:
             raise CardError("unexpected %s" % extra)
@@ -283,6 +334,8 @@ def run(argv):
             spots.append(spot)
         if spots:
             card["spots"] = spots[:MAX_SPOTS]
+        if "stems-file" in o:
+            merge_stems(card, stems_from_file(clone, o["stems-file"]))
         steps = steps_of(card)
         open_steps = [s["t"] for s in steps if not s["done"]]
         if open_steps and not o.get("all-done"):
