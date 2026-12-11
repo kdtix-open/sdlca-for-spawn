@@ -1,6 +1,6 @@
 # The kit's skills
 
-A skill is a short page of instructions that the kit adds to the end of your agent's prompt, so the agent knows how to do one job well. These twelve are the kit's own. They are plain Markdown files in this folder, and the agent only sees the ones you name.
+A skill is a short page of instructions that the kit adds to the end of your agent's prompt, so the agent knows how to do one job well. These thirteen are the kit's own. They are plain Markdown files in this folder, and the agent only sees the ones you name.
 
 This README is not a skill. The kit never loads it (a skill name is lower case, and this file is not named in any list).
 
@@ -43,6 +43,7 @@ The skills are generic on purpose. One world's plate keys or button names belong
 | [`read-my-timings`](read-my-timings.md) | Say why a turn was slow | 759 |
 | [`fan-out`](fan-out.md) | Hand pieces of a card to sub-agents, and keep the card | 1663 |
 | [`song-card`](song-card.md) | Make a song from a card with Suno, and keep it only after a person approves | 3300 |
+| [`vibe-stems`](vibe-stems.md) | Split an approved song into stems for a Vibe, and keep only the parts a person picks | 1600 |
 | [`song-words`](song-words.md) | Write or improve a song's Style or Lyrics, without making the song | 1400 |
 | [`place-a-sound`](place-a-sound.md) | Put an approved mp3 into a world and make it play | 2000 |
 | [`hud-for-touch`](hud-for-touch.md) | Build a HUD that works on iPhone, iPad and Android browsers | 2270 |
@@ -157,13 +158,21 @@ Unverified in the running game: I did not play it.
 
 ### song-card
 
-**What it teaches.** The two steps of a song card with the Suno extension, with a person between them. Make: read the card's song text, check lengths (title 256, style 1000, exclude 1000, lyrics 5000), call `account-usage`, then one `audio-create` per song in custom mode with a fresh `idempotency_key`, wait, push `try` with the title, attempt, clip ids and model label, and stop. Keep: only after a card line `approved: <song> clip <1|2>`, download once (`confirm: true` only when Suno says `requires_credit`), then `place-a-sound`. A `change:` line is a new make. Optional lines in a song block (`Vocal gender:`, `Weirdness:`, `Style influence:`, `Variety:`, `Duration:`, `Model:`) are sent only when present; a `Mode: simple` block sends `description` alone; a refused call is reported, not retried with other fields.
+**What it teaches.** The two steps of a song card with the Suno extension, with a person between them. Make: read the card's song text, check lengths (title 256, style 1000, exclude 1000, lyrics 5000), call `account-usage`, then one `audio-create` per song in custom mode with a fresh `idempotency_key`, wait, push `try` with the title, attempt, clip ids and model label, and stop. Keep: only after a card line `approved: <song> clip <1|2>`, download once (`confirm: true` only when Suno says `requires_credit`), then `place-a-sound`. A `change:` line is a new make (`audio-edit` changes only the title, caption and cover, never the sung words); the approval may name a clip the person edited on suno.com by its title or id. Optional lines in a song block (`Vocal gender:`, `Weirdness:`, `Style influence:`, `Variety:`, `Duration:`, `Model:`) are sent only when present; a `Mode: simple` block sends `description` alone; a refused call is reported, not retried with other fields.
 
 **Use it for** a card whose text is a Suno song (a Style, a dashed line, tagged lyrics).
 
 **Example.** Card note: `approved: The Last Fare clip 2`. The agent downloads clip 2 once, fetches the link into /tmp with one `curl`, and places it as `place-a-sound` says.
 
 **Needs** the Suno extension enabled and allowed (`mcp__suno`, or the narrower `mcp__suno__audio-create`, `-wait`, `-listen`, `-download`, `account-usage`), `Bash(curl *)` limited to Suno's download host if you can, and the `sdlca-asset` allowance.
+
+### vibe-stems
+
+**What it teaches.** Turning a kept song into Vibe layers with Suno's stem split. Split once (mode `two`: vocals and instrumental, 10 credits; `twelve`: 12 parts, 50), poll until done, ask the free `audio-listen` which parts are audible, push `try` with the parts and stem clip ids and stop. Only after the person's line `keep-stems: <song> [take <1|2>] <parts>` (with `ring <part> <metres>` lines) does it download each kept stem, upload it and place it with `place-a-sound`: every layer of one song with the same start time and looping, a ring changing only its gain.
+
+**Use it for** a card that asks for a Vibe made from a song the person already approved.
+
+**Needs** the Suno extension enabled and allowed (`mcp__suno__audio-stems-create`, `audio-stems-retrieve`, `audio-listen`, `audio-listen-wait`, `audio-download`), `Bash(curl *)` and the `sdlca-asset` allowance.
 
 ### song-words
 

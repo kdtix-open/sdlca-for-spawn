@@ -173,7 +173,7 @@ class SongSkillTests(unittest.TestCase):
 
     def test_song_card_makes_in_custom_mode_with_a_key_and_never_downloads_before_approval(self):
         text = self.read("song-card")
-        for phrase in ("`account-usage`", "one `audio-create` per song", "custom mode", "never `description` with style or lyrics", "Never `max_mode` unless the card names Max Mode",
+        for phrase in ("`account-usage`", "one `audio-create` per song", "custom mode", "Never `description` with style or lyrics", "never `max_mode` unless the card names it", "`audio-edit` changes only the title, caption and cover", "reference_audio_ids",
                        "`idempotency_key` is `<card>-<song-slug>-<attempt>`", "newest standard label in `allowed_models`", "Do not download",
                        "approved: <song> clip <1|2>", "change: <song> <what>", "Keep, only after `approved:`", "without `confirm`", "`confirm: true`",
                        "Never write the link anywhere", "title 256, style 1000, exclude 1000, lyrics 5000",
@@ -189,16 +189,24 @@ class SongSkillTests(unittest.TestCase):
             self.assertIn(phrase, text)
         self.assertLessEqual(len(text), 4000)
 
+    def test_vibe_stems_splits_once_and_keeps_only_what_a_person_picks(self):
+        text = self.read("vibe-stems")
+        for phrase in ("Nothing is split before an `approved:` line, nothing downloaded before a `keep-stems:` line", "10 credits", "50", "`audio-stems-create`",
+                       "`audio-stems-retrieve`", "A stem cannot be split again", "`audio-listen`", "keep-stems: <song> [take <1|2>] <parts>", "`ring <part> <metres>`",
+                       "same start time and loop", "never done", "Never write a signed link anywhere"):
+            self.assertIn(phrase, text)
+        self.assertLessEqual(len(text), 4000)
+
     def test_place_a_sound_needs_an_approval_checks_the_address_and_ends_at_try(self):
         text = self.read("place-a-sound")
-        for phrase in ("approved", "--dry-run", "200 with `audio/mpeg`", "Never `eye`", "audio: {clip:", "maxDistance", "One commit, named for the card",
+        for phrase in ("approved", "--dry-run", "200 with `audio/mpeg`", "never `eye`", "audio: {clip:", "maxDistance", "One commit, named for the card",
                        "Push `try`, never done", "Never write a signed Suno link anywhere"):
             self.assertIn(phrase, text)
         self.assertLessEqual(len(text), 4000)
 
     def test_the_holder_and_piece_builder_load_them_and_the_skill_limit_holds(self):
         import persona
-        for name, want in (("holder", ["song-card", "place-a-sound", "song-words"]), ("piece-builder", ["place-a-sound"])):
+        for name, want in (("holder", ["song-card", "place-a-sound", "song-words", "vibe-stems"]), ("piece-builder", ["place-a-sound"])):
             skills = persona.load(os.path.join(helpers.ROOT, "templates", "personas", name + ".md"))["skills"]
             for skill in want:
                 self.assertIn(skill, skills)
