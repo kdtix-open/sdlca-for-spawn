@@ -1,6 +1,6 @@
 # The kit's skills
 
-A skill is a short page of instructions that the kit adds to the end of your agent's prompt, so the agent knows how to do one job well. These eleven are the kit's own. They are plain Markdown files in this folder, and the agent only sees the ones you name.
+A skill is a short page of instructions that the kit adds to the end of your agent's prompt, so the agent knows how to do one job well. These twelve are the kit's own. They are plain Markdown files in this folder, and the agent only sees the ones you name.
 
 This README is not a skill. The kit never loads it (a skill name is lower case, and this file is not named in any list).
 
@@ -43,6 +43,7 @@ The skills are generic on purpose. One world's plate keys or button names belong
 | [`read-my-timings`](read-my-timings.md) | Say why a turn was slow | 759 |
 | [`fan-out`](fan-out.md) | Hand pieces of a card to sub-agents, and keep the card | 1663 |
 | [`song-card`](song-card.md) | Make a song from a card with Suno, and keep it only after a person approves | 3300 |
+| [`song-words`](song-words.md) | Write or improve a song's Style or Lyrics, without making the song | 1400 |
 | [`place-a-sound`](place-a-sound.md) | Put an approved mp3 into a world and make it play | 2000 |
 | [`hud-for-touch`](hud-for-touch.md) | Build a HUD that works on iPhone, iPad and Android browsers | 2270 |
 | [`check-a-hud-layout`](check-a-hud-layout.md) | Check a HUD by reading, arithmetic and one picture, and say what was not checked | 1922 |
@@ -156,13 +157,19 @@ Unverified in the running game: I did not play it.
 
 ### song-card
 
-**What it teaches.** The two steps of a song card with the Suno extension, with a person between them. Make: read the card's song text, check lengths (title 256, style 1000, exclude 1000, lyrics 5000), call `account-usage`, then one `audio-create` per song in custom mode with a fresh `idempotency_key`, wait, push `try` with the title, attempt, clip ids and model label, and stop. Keep: only after a card line `approved: <song> clip <1|2>`, download once (`confirm: true` only when Suno says `requires_credit`), then `place-a-sound`. A `change:` line is a new make.
+**What it teaches.** The two steps of a song card with the Suno extension, with a person between them. Make: read the card's song text, check lengths (title 256, style 1000, exclude 1000, lyrics 5000), call `account-usage`, then one `audio-create` per song in custom mode with a fresh `idempotency_key`, wait, push `try` with the title, attempt, clip ids and model label, and stop. Keep: only after a card line `approved: <song> clip <1|2>`, download once (`confirm: true` only when Suno says `requires_credit`), then `place-a-sound`. A `change:` line is a new make. Optional lines in a song block (`Vocal gender:`, `Weirdness:`, `Style influence:`, `Variety:`, `Duration:`, `Model:`) are sent only when present; a `Mode: simple` block sends `description` alone; a refused call is reported, not retried with other fields.
 
 **Use it for** a card whose text is a Suno song (a Style, a dashed line, tagged lyrics).
 
 **Example.** Card note: `approved: The Last Fare clip 2`. The agent downloads clip 2 once, fetches the link into /tmp with one `curl`, and places it as `place-a-sound` says.
 
 **Needs** the Suno extension enabled and allowed (`mcp__suno`, or the narrower `mcp__suno__audio-create`, `-wait`, `-listen`, `-download`, `account-usage`), `Bash(curl *)` limited to Suno's download host if you can, and the `sdlca-asset` allowance.
+
+### song-words
+
+**What it teaches.** A "Song words" card: write or improve only the Style paragraph or the Lyrics in a draft file (`docs/songs/drafts/<id>.md`), keep every other line, count the characters, push the file and then `try`. It calls no Suno tool and spends no credits.
+
+**Use it for** a card that asks for better words and not for a song.
 
 ### place-a-sound
 
