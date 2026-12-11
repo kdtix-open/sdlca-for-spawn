@@ -2,6 +2,7 @@
 """lib/persona.py (bin/sdlca-persona): neutral persona files are checked, and each tool's draft is built only from fields the kit knows."""
 import json
 import os
+import re
 import sys
 import tomllib
 import unittest
@@ -195,6 +196,23 @@ class SongSkillTests(unittest.TestCase):
         for phrase in ("Keep a budget", "`account-usage`", "`Suno budget:`", "real money", "push `blocked` and ask first", "Never guess a balance"):
             self.assertIn(phrase, text)
         self.assertIn("`Suno budget:`", self.read("song-card"))
+
+    def test_every_skill_that_names_a_suno_tool_is_tagged_to_the_suno_extension(self):
+        base = os.path.join(helpers.ROOT, "templates", "extensions", "suno")
+        with open(os.path.join(base, "parts.json"), encoding="utf-8") as handle:
+            parts = json.load(handle)
+        tools = re.compile(r"audio-(?:create|download|stems|listen|wait|edit|covers|extensions)|account-usage|mcp__suno")
+        found = []
+        for name in sorted(os.listdir(SKILLS)):
+            if name.endswith(".md") and name != "README.md":
+                with open(os.path.join(SKILLS, name), encoding="utf-8") as skill:
+                    if tools.search(skill.read()):
+                        found.append(name[:-3])
+        self.assertEqual(found, sorted(parts["skills"]))
+        for path in parts["files"] + parts["common_that_it_uses"]:
+            self.assertTrue(os.path.exists(os.path.join(helpers.ROOT, path)), path)
+        for name in parts["personas_that_load_its_skills"]:
+            self.assertTrue(set(parts["skills"]) <= set(persona.load(os.path.join(FOLDER, name + ".md"), SKILLS)["skills"]))
 
     def test_vibe_stems_splits_once_and_keeps_only_what_a_person_picks(self):
         text = self.read("vibe-stems")

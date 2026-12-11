@@ -1,0 +1,8 @@
+{
+  "extension": "suno",
+  "note": "What belongs to the Suno extension. A test checks that every skill that names a Suno tool is listed here, so a new Suno piece cannot be left untagged. Everything not listed is common to the kit (the audit log and its cost command, place-a-sound, sdlca-asset, sdlca-mcp-help, the persona loader).",
+  "skills": ["song-card", "song-words", "vibe-stems"],
+  "files": ["templates/extensions/suno/extension.json", "templates/extensions/suno/prompt.md", "templates/extensions/suno/costs.json", "templates/extensions/suno/README.md"],
+  "common_that_it_uses": ["lib/audit.py", "lib/costs.py", "bin/sdlca-audit", "bin/sdlca-mcp-help", "bin/sdlca-asset", "templates/skills/place-a-sound.md"],
+  "personas_that_load_its_skills": ["holder"]
+}
