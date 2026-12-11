@@ -43,7 +43,7 @@ The skills are generic on purpose. One world's plate keys or button names belong
 | [`read-my-timings`](read-my-timings.md) | Say why a turn was slow | 759 |
 | [`fan-out`](fan-out.md) | Hand pieces of a card to sub-agents, and keep the card | 1663 |
 | [`song-card`](song-card.md) | Make a song from a card with Suno, and keep it only after a person approves | 3300 |
-| [`vibe-stems`](vibe-stems.md) | Split an approved song into stems for a Vibe, and keep only the parts a person picks | 1600 |
+| [`vibe-stems`](vibe-stems.md) | Split a song into stems for a Vibe, and keep the parts a person picks | 2000 |
 | [`song-words`](song-words.md) | Write or improve a song's Style or Lyrics, without making the song | 1400 |
 | [`place-a-sound`](place-a-sound.md) | Put an approved mp3 into a world and make it play | 2000 |
 | [`hud-for-touch`](hud-for-touch.md) | Build a HUD that works on iPhone, iPad and Android browsers | 2270 |
@@ -168,9 +168,9 @@ Unverified in the running game: I did not play it.
 
 ### vibe-stems
 
-**What it teaches.** Turning a kept song into Vibe layers with Suno's stem split. Split once (mode `two`: vocals and instrumental, 10 credits; `twelve`: 12 parts, 50), poll until done, ask the free `audio-listen` which parts are audible, push `try` with the parts and stem clip ids and stop. Only after the person's line `keep-stems: <song> [take <1|2>] <parts>` (with `ring <part> <metres>` lines) does it download each kept stem, upload it and place it with `place-a-sound`: every layer of one song with the same start time and looping, a ring changing only its gain.
+**What it teaches.** Turning a song into Vibe layers with Suno's stem split, on the card lines Savi's Tracks tab writes. `split-stems: <title> clip <1|2> <two|twelve>` is the approval: split once (10 credits for `two`, 50 for `twelve`), poll, list every part of both takes as `Part:` note lines, push `try` and stop; the song is not downloaded. The note says whether the near-silent filter is `ON` or `OFF` (default); `audible` is only a hint. After `keep-stems: <title> take <1|2> <part>, ...` (any number) it downloads each named part, uploads it and pushes `Kept:` lines with the `/cdn/` address, what each download answered and `account-usage` before and after. It does not place the layers: the person places the vibe from the Tracks tab. Each `try` note carries a `Suno budget:` line.
 
-**Use it for** a card that asks for a Vibe made from a song the person already approved.
+**Use it for** a song card where a person wants Vibe layers.
 
 **Needs** the Suno extension enabled and allowed (`mcp__suno__audio-stems-create`, `audio-stems-retrieve`, `audio-listen`, `audio-listen-wait`, `audio-download`), `Bash(curl *)` and the `sdlca-asset` allowance.
 
