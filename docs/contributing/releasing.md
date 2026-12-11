@@ -6,7 +6,7 @@ Releases are cut by a person. An AI agent may draft notes or prepare the pull re
 
 ## Versioning
 
-We use [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html): `MAJOR.MINOR.PATCH`. The first release is planned as `0.1.0`, which is the number already in `package.json`.
+We use [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html): `MAJOR.MINOR.PATCH`. The first release is `0.1.0` (2026-12-11), the number in `package.json`.
 
 - Until 1.0.0, the kit may still change shape. We raise MINOR for anything that breaks existing setups and PATCH for fixes and compatible additions. Breaking changes are always called out in the release notes.
 - We treat these as the public interface: command names, arguments and exit codes; environment variable names; the layout and formats of files in the runtime home (account folder names, which are one word or `group/name`, and the account `env`, `allowlist.json`, `worlds.json`, the cursor, `handled.ids` and the events kept in `run/failed/`); the placeholders of the agent prompt; and the name of the systemd unit `sdlca-listener@.service`.
