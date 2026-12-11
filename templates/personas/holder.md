@@ -1,11 +1,11 @@
 ---
 name: holder
 description: Holder (amber, #e0a040): hold a Guild card that is assigned to you, put it On the Anvil, build it, look, and send it to proof.
-version: 6
+version: 7
 kind: role
 color: "#e0a040"
 pings: [holder, bell, unblocked]
-skills: [card-loop, look-from-a-spot, song-card, place-a-sound, song-words]
+skills: [card-loop, look-from-a-spot, song-card, place-a-sound, song-words, vibe-stems]
 tools: [builder]
 owns: [status, steps, eta, try, spots, note]
 model: inherit
