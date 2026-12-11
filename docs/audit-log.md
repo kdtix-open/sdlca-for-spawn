@@ -11,7 +11,7 @@ One line of JSON per event in `~/.sdlca/spawn/accounts/<account>/audit.jsonl` (m
 | Tool | What is kept | What is never kept |
 | --- | --- | --- |
 | Shell (`Bash`) | The command, with each link cut to `scheme://host/path-shape` (no user name, no query, no fragment, ids and hashes as `<id>`), each header, body, user and cookie argument as `<arg>`, and anything shaped like a token as `<secret>`; the programs it ran; the hosts it named | A signature, a token, a header value, a body |
-| An extension (MCP) tool | The server, the tool, and the **names** of its arguments | The values (a prompt, lyrics, a voice) |
+| An extension (MCP) tool | The server, the tool, and the **names** of its arguments; of the values only the plain switches `mode`, `confirm` and `max_mode` (true or false, or a one-word mode such as `twelve`) | Any other value (a prompt, lyrics, a voice, an id) |
 | A file tool (Read, Write, Edit, Glob, Grep) | The path | The content |
 | A web tool | The host | The address's query, the question |
 | Any tool, after the call | Finished, error or interrupted; how many bytes came back; how long it took | The text of the result |
@@ -46,7 +46,15 @@ What was checked: on 2026-12-10 a throwaway settings file with hooks ran under `
 - for `curl` and `wget`, a rule limited to each host that was used (`Bash(curl * https://<host>/*)`) in place of the broad rule;
 - the calls that were attempted and have no result: a call that a permission rule refused is listed here, so you can see what the agent wanted and decide, rather than guess.
 
-`report` and `suggest` are for you, not for an agent turn: they refuse when `SDLCA_TURN_ACCOUNT` is set.
+## What it cost
+
+```bash
+~/sdlca-kit/bin/sdlca-audit cost lanthief --since 720     # about the last month; the extension is suno unless you name another
+```
+
+It adds up the extension calls that finished and prices them from `templates/extensions/<name>/costs.json` (known prices, dated, subject to change): song credits, downloads, the share of the plan's monthly allowance, and what it would cost at list price if you had to buy it (inside the plan you pay nothing extra). It is an **estimate**: a retried call can count twice, Max Mode costs more than the table says, a stem download is counted though Suno does not charge a second download for it, and calls the table has no price for (covers, extends, edits) are listed as unpriced, never guessed. The real balance is Suno's `account-usage`, which the agent quotes on the card.
+
+`report`, `suggest` and `cost` are for you, not for an agent turn: they refuse when `SDLCA_TURN_ACCOUNT` is set.
 
 ## A way to work with it
 

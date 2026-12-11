@@ -189,6 +189,13 @@ class SongSkillTests(unittest.TestCase):
             self.assertIn(phrase, text)
         self.assertLessEqual(len(text), 4000)
 
+    def test_the_suno_extension_keeps_a_budget_and_asks_before_buying(self):
+        with open(os.path.join(helpers.ROOT, "templates", "extensions", "suno", "prompt.md"), encoding="utf-8") as handle:
+            text = handle.read()
+        for phrase in ("Keep a budget", "`account-usage`", "`Suno budget:`", "real money", "push `blocked` and ask first", "Never guess a balance"):
+            self.assertIn(phrase, text)
+        self.assertIn("`Suno budget:`", self.read("song-card"))
+
     def test_vibe_stems_splits_once_and_keeps_only_what_a_person_picks(self):
         text = self.read("vibe-stems")
         for phrase in ("Nothing is split before an `approved:` line, nothing downloaded before a `keep-stems:` line", "10 credits", "50", "`audio-stems-create`",
