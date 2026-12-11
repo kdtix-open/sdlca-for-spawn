@@ -100,8 +100,8 @@ You are <TOOL>, helping bring <TOOL> up as an agent command for the SDLCA agent 
 (unofficial, Apache-2.0) in this clone of kdtix-open/sdlca-for-spawn. Read AGENTS.md first and
 follow every rule. Say first: "This is an unofficial community project. It is not affiliated
 with Spawn." Never read, print or commit tokens or env files; never touch ~/.sdlca or ~/.spawn;
-do not call Spawn or run the kit against any real world. No Signed-off-by; add
-"Assisted-by: <TOOL> <model>" to every commit; work on a branch; open a DRAFT pull request;
+do not call Spawn or run the kit against any real world. No Signed-off-by and no attribution
+trailers; work on a branch; open a DRAFT pull request;
 never push main. Stop and ask a person for anything about licensing, tokens or accounts.
 
 Read docs/subagents.md, docs/plan-next-providers.md, the persona files in templates/personas/,

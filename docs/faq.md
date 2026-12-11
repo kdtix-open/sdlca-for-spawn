@@ -88,7 +88,7 @@ Yes, and you do not need a Spawn account. Trying the quick start and telling us 
 
 ### Is AI-assisted code accepted?
 
-Yes. We build this project with AI agents ourselves and welcome AI-assisted work. A named person is accountable for every change, you tell us when an AI tool did more than spelling, formatting, autocomplete or a mechanical rename (a section in the pull request and an `Assisted-by:` line in the commit), and only a person signs off under the Developer Certificate of Origin. Autonomous agents that open pull requests or issues with no person reading them first are not accepted. The policy is a first draft that no lawyer has reviewed, and it is in [AI-assisted contributions](contributing/ai-assisted-contributions.md).
+Yes. We build this project with AI agents ourselves and welcome AI-assisted work. A named person is accountable for every change, we do not ask for an AI attribution line or a pull request section, and only a person signs off under the Developer Certificate of Origin. Autonomous agents that open pull requests or issues with no person reading them first are not accepted. The policy is a first draft that no lawyer has reviewed, and it is in [AI-assisted contributions](contributing/ai-assisted-contributions.md).
 
 ### What license applies to my own world content?
 

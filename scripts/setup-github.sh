@@ -71,7 +71,7 @@ run gh api -X PUT "repos/$REPO/automated-security-fixes"
 run gh api -X PUT "repos/$REPO/private-vulnerability-reporting"
 
 # Squash merge only, so the pull request title becomes the commit subject (see CONTRIBUTING.md) and the
-# individual commit messages (with their sign-off and Assisted-by lines) are kept in the body.
+# individual commit messages (with their sign-off lines) are kept in the body.
 # Auto-merge stays off: the AI policy says no agent merges, and a person can turn it on later if wanted.
 # Web sign-off adds a Signed-off-by line to commits made in this repository's GitHub web editor, matching the DCO
 # rule. (We have not verified that it reaches a contributor's own fork.)

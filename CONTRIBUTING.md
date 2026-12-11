@@ -29,7 +29,7 @@ Comfortable with git? Follow these steps.
 2. **Fork and clone (5 minutes).** Use the Fork button on GitHub, then clone your fork. Make a branch: `git switch -c docs/fix-quick-start-typo`.
 3. **Make the change (10 minutes).** For code, set up with [the development guide](docs/contributing/development.md).
 4. **Check it (2 minutes).** Run `bash scripts/lint.sh`. It runs the linters, a check for secrets, a check that `LICENSE` is unchanged, a check of the Markdown links, and the tests. If a linter is not installed it says so and skips it; CI is strict. On macOS or native Windows this script may not run yet (see [the development guide](docs/contributing/development.md)). Skip it and say so in the pull request; the checks on GitHub run it for you (a maintainer starts them for a first pull request).
-5. **Commit with a sign-off (3 minutes).** `git commit -s -m "docs: fix typo in the quick start"`. If an AI tool helped, add the trailer as a second message: `git commit -s -m "docs: fix typo in the quick start" -m "Assisted-by: Claude Code claude-sonnet-5-5"`. In GitHub's web editor, put the `Assisted-by:` line in the commit description box.
+5. **Commit with a sign-off (3 minutes).** `git commit -s -m "docs: fix typo in the quick start"`.
 6. **Open a pull request (5 minutes).** Push your branch, click the link GitHub prints, and fill in the template. Say in plain words what changed and why.
 
 Stuck on any step? Ask in Discussions. Nobody minds, and the question helps the next person.
@@ -52,7 +52,7 @@ Your contribution is licensed under Apache-2.0, like the rest of the project (se
 
 ## AI assistance
 
-We build this project with AI agents and welcome AI-assisted work. A person is always accountable for what is sent, and we ask you to say so when an AI tool did more than spelling, formatting, autocomplete or a mechanical rename: a section in the pull request, plus an `Assisted-by:` line in the commit. It takes a minute and nobody is judged for it. An agent you direct and review is welcome. Fully autonomous agents that open pull requests or issues with nobody reading them first are not accepted. The full policy, with the reasons, is in [AI-assisted contributions](docs/contributing/ai-assisted-contributions.md). AI agents working on this repository read [AGENTS.md](AGENTS.md).
+We build this project with AI agents and welcome AI-assisted work. A person is always accountable for what is sent. We do not ask for an AI attribution line in a commit or a section in the pull request. An agent you direct and review is welcome. Fully autonomous agents that open pull requests or issues with nobody reading them first are not accepted. The full policy, with the reasons, is in [AI-assisted contributions](docs/contributing/ai-assisted-contributions.md). AI agents working on this repository read [AGENTS.md](AGENTS.md).
 
 ## What to expect from review
 
