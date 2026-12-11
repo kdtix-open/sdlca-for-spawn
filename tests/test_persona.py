@@ -216,9 +216,9 @@ class SongSkillTests(unittest.TestCase):
 
     def test_vibe_stems_splits_once_and_keeps_only_what_a_person_picks(self):
         text = self.read("vibe-stems")
-        for phrase in ("Nothing is split before an `approved:` line, nothing downloaded before a `keep-stems:` line", "10 credits", "50", "`audio-stems-create`",
-                       "`audio-stems-retrieve`", "A stem cannot be split again", "`audio-listen`", "keep-stems: <song> [take <1|2>] <parts>", "`ring <part> <metres>`",
-                       "share a start time and loop", "before and after it on the card", "never done", "Never write a signed link anywhere"):
+        for phrase in ("Nothing is split before `split-stems:`, nothing downloaded before `keep-stems:`", "10 credits", "50", "`audio-stems-create`",
+                       "`audio-stems-retrieve`", "`audio-listen`", "keep-stems: <title> take <1|2> <part>, <part>", "Near-silent filter: OFF", "Do not place them", "Suno budget: spent", "Part: <title> | <part> | take <1|2> | stem <clip id>", "`ring <part> <metres>`",
+                       "before and after each", "`loop <part> <from>-<to> s`", "Never write a signed link anywhere"):
             self.assertIn(phrase, text)
         self.assertLessEqual(len(text), 4000)
 
