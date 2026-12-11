@@ -218,7 +218,7 @@ class SongSkillTests(unittest.TestCase):
         text = self.read("vibe-stems")
         for phrase in ("Nothing is split before an `approved:` line, nothing downloaded before a `keep-stems:` line", "10 credits", "50", "`audio-stems-create`",
                        "`audio-stems-retrieve`", "A stem cannot be split again", "`audio-listen`", "keep-stems: <song> [take <1|2>] <parts>", "`ring <part> <metres>`",
-                       "same start time and loop", "never done", "Never write a signed link anywhere"):
+                       "share a start time and loop", "before and after it on the card", "never done", "Never write a signed link anywhere"):
             self.assertIn(phrase, text)
         self.assertLessEqual(len(text), 4000)
 
