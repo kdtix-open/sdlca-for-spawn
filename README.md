@@ -14,7 +14,7 @@ The SDLCA agent kit is a set of small command-line tools that lets you direct yo
 
 ## Status
 
-This is early software. Nothing has been released yet (the first release is planned as 0.1.0), and the automated tests use stand-ins for Spawn, so reports from real use are welcome.
+This is early software. The first release is 0.1.0 (2026-12-11), and the automated tests use stand-ins for Spawn, so reports from real use are welcome.
 
 | Built, and tested with stand-ins for Spawn | Planned (not built yet) |
 | --- | --- |

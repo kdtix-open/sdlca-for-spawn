@@ -76,7 +76,7 @@ The kit is an unofficial community project. It is not made, reviewed or supporte
 | [SUPPORT.md](../SUPPORT.md) | Where to ask which kind of question. |
 | [AGENTS.md](../AGENTS.md) | Rules for AI coding agents that work on this repository. |
 | [CLAUDE.md](../CLAUDE.md) | A pointer that sends Claude Code to AGENTS.md. |
-| [CHANGELOG.md](../CHANGELOG.md) | Notable changes in plain words. Nothing has been released yet. |
+| [CHANGELOG.md](../CHANGELOG.md) | Notable changes in plain words. The first release is 0.1.0. |
 
 ### In docs
 

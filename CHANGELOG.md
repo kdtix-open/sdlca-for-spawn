@@ -2,9 +2,11 @@
 
 This file is for people who use or maintain the SDLCA agent kit, and it records every notable change in plain words. The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). How we cut a release is in [releasing](docs/contributing/releasing.md).
 
-Nothing has been released yet. The first release is planned as 0.1.0 (the number already in `package.json`), and the section below describes what is in the repository today.
-
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-11
+
+The first release. It describes what is in the repository today.
 
 ### Added
 
@@ -150,4 +152,5 @@ Nothing has been released yet. The first release is planned as 0.1.0 (the number
 
 The Slack bridge (slash commands, reaction status, file sync and canvases), provider adapters beyond "any command that reads a prompt on stdin", macOS launchd service support, a face for the agent, an automatic DCO check, hook concurrency robustness and translations. See the [roadmap](docs/community/roadmap.md), which has the full list.
 
-[Unreleased]: https://github.com/kdtix-open/sdlca-for-spawn/commits/main
+[Unreleased]: https://github.com/kdtix-open/sdlca-for-spawn/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/kdtix-open/sdlca-for-spawn/releases/tag/v0.1.0
