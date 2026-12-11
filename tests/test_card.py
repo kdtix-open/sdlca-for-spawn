@@ -249,6 +249,61 @@ class CardTests(unittest.TestCase):
         for rel in ("../outside.json", outside):
             self.assertEqual(self.card("45", "try", "--line", "x", "--spot-file", rel).returncode, 1, rel)
 
+    def stems_file(self, name, data):
+        os.makedirs(os.path.join(self.clone, "guild-cards"), exist_ok=True)
+        with open(os.path.join(self.clone, "guild-cards", name), "w") as handle:
+            json.dump(data, handle)
+        return "guild-cards/" + name
+
+    def doing_again(self):
+        self.assertEqual(self.card("45", "doing", "--step", "next").returncode, 0)
+
+    def test_a_stems_file_writes_one_songs_stems_and_keeps_the_other_song_and_the_worlds_own_keys(self):
+        clip = "/cdn/value." + "ab" * 32 + ".mp3"
+        self.start()
+        first = self.stems_file("a.json", {"song": "The Last Fare", "mode": "twelve", "junk": "x", "parts": [
+            {"part": "vocals", "take": 1, "audible": True}, {"part": "backing vocals", "take": 1, "audible": False, "extra": 1}]})
+        self.assertEqual(self.card("45", "try", "--line", "x", "--stems-file", first, "--all-done").returncode, 0)
+        self.assertEqual(self.read()["stems"], {"song": "The Last Fare", "mode": "twelve", "parts": [
+            {"part": "vocals", "take": 1, "audible": True}, {"part": "backing vocals", "take": 1, "audible": False}]})
+        card = self.read()
+        card["stems"]["quiet"] = True  # what the world's own form writes on the song
+        card["status"] = "doing"  # the keep line sends the card back to the anvil
+        with open(os.path.join(self.clone, "guild-cards", "45.json"), "w") as handle:
+            json.dump(card, handle)
+        kept = self.stems_file("b.json", {"song": "The Last Fare", "mode": "twelve", "parts": [{"part": "vocals", "take": 1, "audible": True, "clip": clip}]})
+        self.assertEqual(self.card("45", "try", "--line", "x", "--stems-file", kept, "--all-done").returncode, 0)
+        stems = self.read()["stems"]
+        self.assertEqual((stems["quiet"], stems["parts"][0]["clip"], len(stems["parts"])), (True, clip, 1))
+        self.doing_again()
+        self.assertTrue(self.read()["stems"]["quiet"])  # `doing` keeps the stems already on the card
+        other = self.stems_file("c.json", {"song": "Greywick Lamplight", "mode": "two", "parts": [{"part": "instrumental", "take": 2, "audible": True}]})
+        self.assertEqual(self.card("45", "try", "--line", "x", "--stems-file", other, "--all-done").returncode, 0)
+        songs = self.read()["stems"]
+        self.assertEqual([s["song"] for s in songs], ["The Last Fare", "Greywick Lamplight"])
+        self.assertTrue(songs[0]["quiet"])
+
+    def test_a_stems_file_refuses_what_is_not_a_part_a_take_or_a_cdn_address(self):
+        self.start()
+        good = {"part": "drums", "take": 1, "audible": True}
+        bad = [{"song": "S", "mode": "three", "parts": [good]}, {"song": "", "mode": "two", "parts": [good]}, {"song": "S", "mode": "two", "parts": []},
+               {"song": "S", "mode": "two", "parts": [dict(good, part="kazoo")]}, {"song": "S", "mode": "two", "parts": [dict(good, take=3)]},
+               {"song": "S", "mode": "two", "parts": [dict(good, take=True)]},
+               {"song": "S", "mode": "two", "parts": [dict(good, clip="https://cdn1.example.com/a.mp3?Signature=x")]},
+               {"song": "S", "mode": "two", "parts": [dict(good, clip="/cdn/other.mp3")]}, {"song": "S", "mode": "two", "parts": [good] * 25}, ["x"]]
+        for index, data in enumerate(bad):
+            result = self.card("45", "try", "--line", "x", "--stems-file", self.stems_file("bad%d.json" % index, data), "--all-done")
+            self.assertEqual(result.returncode, 1, data)
+        for rel in ("../outside.json", "guild-cards/missing.json"):
+            self.assertEqual(self.card("45", "try", "--line", "x", "--stems-file", rel).returncode, 1, rel)
+        self.assertNotIn("stems", self.read())
+        three = [self.stems_file("s%d.json" % n, {"song": "Song %d" % n, "mode": "two", "parts": [good]}) for n in range(4)]
+        codes = []
+        for rel in three:
+            codes.append(self.card("45", "try", "--line", "x", "--stems-file", rel, "--all-done").returncode)
+            self.doing_again()
+        self.assertEqual(codes, [0, 0, 0, 1])
+
     def test_a_crosshair_pin_gives_the_stand_point_and_the_aimed_point(self):
         os.makedirs(os.path.join(self.clone, "guild-cards"))
         with open(os.path.join(self.clone, "guild-cards", "53.spot.json"), "w") as handle:
