@@ -18,6 +18,14 @@ What the agent sends to Suno: prompts, lyrics, style words, and any audio you gi
 
 Creating music uses your Suno credits, on your plan, including Free. Check the balance at suno.com. Suno's help center says Free-plan songs are for personal, non-commercial use, and that songs made and downloaded while on a paid plan (Pro, Premier) carry commercial rights, with conditions: the terms ask that a song be downloaded through an approved channel, remixes are treated separately, and commercial rights are not a guarantee of copyright. Whether a song that an agent makes through the MCP server counts as downloaded is not verified: check Suno's terms and your plan's download rules before you distribute one, and keep your own record of what was made and when.
 
+### What belongs to this extension
+
+`parts.json` in this folder lists it: the skills `song-card`, `song-words` and `vibe-stems`, this folder's files, and the common parts it uses (the audit log and `sdlca-audit cost`, `place-a-sound`, `sdlca-asset`, `sdlca-mcp-help`), which belong to the kit and work for any extension. A test fails if a skill names a Suno tool and is not listed.
+
+### Keeping track of the spend
+
+`costs.json` in this folder holds the prices known on 2026-12-10, from suno.com's own screens and subject to change: the Pro plan ($10 a month, 2,500 song credits, 20 downloads), the packs you can buy ($4 for 500 credits up to $30 for 4,000, and $2.99 for 1 download up to $29.90 for 10), and what each tool is estimated to use (a make about 10 credits, a stem split 10 or 50, a download 1 of the allowance). You pay extra only when you go past the plan's credits or downloads. `sdlca-audit cost <account> --since 720` adds up the calls the audit log saw finish and prints an estimate against the plan; the agent quotes the real balance from `account-usage` in a `Suno budget:` line on the card and asks before a go that would pass what is left. Suno decides the real cost: Max Mode, covers and extends are not priced in the table.
+
 ## What it does not do
 
 `audio-download` returns a signed link that expires in about an hour, not a file. To get a song into a Spawn world, the agent must fetch the link into `/tmp` (this needs a rule that allows `curl`, which is broad: narrow it to Suno's download host, or remove it when you are done) and then run `sdlca-asset` on the mp3, which uploads it through Spawn's documented asset door and prints a `/cdn/value.<sha256>.mp3` address. That worked on 2026-12-10 (see `docs/tested-with.md`). Playing it in the world is the world's builder's step. Each download uses one of the plan's small number of download credits, and the link is not kept, so a second try downloads again.

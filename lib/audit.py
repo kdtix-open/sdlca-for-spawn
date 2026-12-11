@@ -11,7 +11,8 @@ did (which extension tools, which programs, which download hosts) and then tight
 What is kept, per call: when, the turn id, the account, the tool, the kind (bash, mcp, file, web, agent, other), and
   - Bash: the command with each link reduced to scheme://host/path-shape (no user name, no query, no fragment, ids and hashes as <id>), every
     header, body, user and cookie argument as <arg>, and anything shaped like a token as <secret>; the programs it ran; the hosts it named;
-  - an extension (MCP) tool: the server, the tool and the NAMES of its arguments, never their values;
+  - an extension (MCP) tool: the server, the tool and the NAMES of its arguments; of the values only the plain switches `mode`, `confirm` and `max_mode`
+    (a true/false or a one-word mode such as `twelve`), which decide what a call costs; never a prompt, lyrics, an id or a link;
   - a file tool: the path, never the content; a web tool: the host.
 After the call: whether it finished, how many bytes came back and how long it took. The result's text is never kept.
 `attempt` is written before the call (so a refused or failed call is still on record) and `done` after it.
@@ -41,6 +42,9 @@ ARG_FLAGS = {"-H", "--header", "-u", "--user", "-d", "--data", "--data-raw", "--
              "--form-string", "-b", "--cookie", "--json", "--oauth2-bearer", "--proxy-user", "-e", "--referer", "--basic"}
 SEPARATORS = {"&&", "||", ";", "|", "&"}
 WRAPPERS = {"sudo", "env", "time", "timeout", "nice", "nohup", "command", "exec", "xargs"}
+# The only argument VALUES the log keeps: plain switches and one-word modes that decide what a call costs. Never text, ids or links.
+PLAIN_SWITCHES = ("mode", "confirm", "max_mode")
+PLAIN_WORD = re.compile(r"^[a-z_]{1,16}$")
 FILE_TOOLS = {"Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Glob", "Grep"}
 BROAD_PROGRAMS = {"curl", "wget", "bash", "sh", "zsh", "python", "python3", "node", "npx", "bun", "bunx", "perl", "ruby", "git", "ssh", "scp",
                   "nc", "env", "eval", "xargs", "find", "docker", "pip", "npm"}
@@ -162,6 +166,9 @@ def describe(payload):
         parts = name.split("__", 2)
         out.update(kind="mcp", server=safe_name(parts[1], 40) if len(parts) > 1 else "", name=safe_name(parts[2], 60) if len(parts) > 2 else "",
                    args=sorted(safe_name(key, 30) for key in list(given)[:20]))
+        vals = {key: given[key] for key in PLAIN_SWITCHES if key in given and (isinstance(given[key], bool) or (isinstance(given[key], str) and PLAIN_WORD.match(given[key])))}
+        if vals:
+            out["vals"] = vals
     elif name == "Bash":
         out["kind"] = "bash"
         out.update(bash_fields(str(given.get("command") or "")))

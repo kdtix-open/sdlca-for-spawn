@@ -1,0 +1,18 @@
+{
+  "as_of": "2026-12-10",
+  "note": "Known today from suno.com's own screens, subject to change. Check suno.com before you rely on a number. Suno decides what a call really costs; these are estimates for a log.",
+  "plan": { "name": "Pro", "usd_per_month": 10, "song_credits": 2500, "downloads": 20 },
+  "buy_song_credits": [[500, 4.00], [1000, 8.00], [2000, 16.00], [4000, 30.00]],
+  "buy_downloads": [[1, 2.99], [3, 8.95], [5, 14.95], [10, 29.90]],
+  "usd_per_song_credit": 0.008,
+  "usd_per_download": 2.99,
+  "warn_credits_below": 250,
+  "warn_downloads_below": 3,
+  "tools": {
+    "audio-create": { "credits": 10, "note": "two clips per call; Max Mode multiplies it by a number Suno does not state here" },
+    "audio-stems-create": { "credits_by_mode": { "two": 10, "twelve": 50 }, "note": "two takes of the parts" },
+    "sounds-create": { "credits": 1, "note": "at least 1; Suno charges each clip" },
+    "audio-download": { "downloads": 1, "only_when": "confirm", "note": "a stem file does not use a second download beyond its song (Suno help center), so a stem download is counted here and is an overcount" }
+  },
+  "unpriced": ["audio-covers-create", "audio-extensions-create", "audio-edit", "audio-stems-retrieve", "audio-midi"]
+}

@@ -11,6 +11,7 @@ import helpers
 
 sys.path.insert(0, os.path.join(helpers.ROOT, "lib"))
 import audit  # noqa: E402
+import costs  # noqa: E402
 
 TOOL = os.path.join(helpers.ROOT, "bin", "sdlca-audit")
 FAKE_SLACK = "xox" + "b-1234567890-abc"  # built here so the secrets scan does not take a test string for a token
@@ -99,6 +100,60 @@ class RecordTests(unittest.TestCase):
         self.assertIsNone(audit.record_of({"hook_event_name": "UserPromptSubmit", "prompt": "hi"}, self.environ))
         record = audit.record_of(bash("ls"), {"ACC": "/x/accounts/alice/", "SDLCA_TURN_ID": "t9"})
         self.assertEqual(record["account"], "alice")
+
+
+class CostTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.acc = os.path.join(self.tmp.name, "accounts", "alice")
+        os.makedirs(self.acc)
+        self.env = {"ACC": self.acc, "SDLCA_TURN_ID": "t1", "SDLCA_SPAWN_HOME": self.tmp.name}
+
+    def call(self, name, given, uid, state="ok"):
+        for event, more in (("PreToolUse", {}), ("PostToolUse", {"tool_response": {"isError": state == "error"}})):
+            helpers.run([TOOL, "hook"], env=self.env, stdin=json.dumps(payload(event, "mcp__suno__" + name, given, tool_use_id=uid, **more)))
+
+    def seed(self):
+        self.call("audio-create", {"title": "x", "lyrics": "secret words", "idempotency_key": "k1"}, "a")
+        self.call("audio-create", {"title": "y", "max_mode": True}, "b")
+        self.call("audio-create", {"title": "z"}, "c", "error")  # failed: nothing spent
+        self.call("audio-stems-create", {"id": "c1", "mode": "twelve", "idempotency_key": "k"}, "d")
+        self.call("audio-download", {"id": "c1"}, "e")  # asked without confirm: spends nothing
+        self.call("audio-download", {"id": "c1", "confirm": True, "format": "mp3"}, "f")
+        self.call("audio-covers-create", {"id": "c1"}, "g")
+
+    def test_only_plain_switches_are_kept_as_values(self):
+        record = audit.record_of(payload("PreToolUse", "mcp__suno__audio-create", {"lyrics": "my words", "mode": "twelve", "confirm": True, "max_mode": "Hello World!", "title": "t"}),
+                                 {"SDLCA_TURN_ID": "t", "ACC": "/x/accounts/alice"})
+        self.assertEqual(record["vals"], {"mode": "twelve", "confirm": True})
+        self.assertNotIn("my words", json.dumps(record))
+
+    def test_the_estimate_prices_finished_calls_from_the_table_and_says_what_it_cannot(self):
+        self.seed()
+        report = json.loads(helpers.run([TOOL, "cost", "alice", "--json"], env=self.env).stdout)
+        self.assertEqual((report["credits"], report["downloads"]), (10 + 10 + 50, 1))  # two makes, one twelve-part split, one confirmed download
+        self.assertEqual(report["by_tool"]["audio-create"]["calls"], 2)
+        self.assertEqual(report["unpriced_calls"], {"audio-covers-create": 1})
+        self.assertEqual(report["max_mode_calls"], 1)
+        self.assertEqual(report["plan"]["song_credits"], 2500)
+        self.assertEqual(report["usd_at_list_price"], round(70 * 0.008 + 2.99, 2))
+        text = helpers.run([TOOL, "cost", "alice"], env=self.env).stdout
+        for words in ("about 70", "downloads about 1", "Max Mode", "not priced", "account-usage", "subject to change"):
+            self.assertIn(words, text)
+
+    def test_cost_is_for_the_owner_and_checks_its_arguments(self):
+        self.assertNotEqual(helpers.run([TOOL, "cost", "alice"], env=dict(self.env, SDLCA_TURN_ACCOUNT="alice")).returncode, 0)
+        self.assertNotEqual(helpers.run([TOOL, "cost", "alice", "../x"], env=self.env).returncode, 0)
+        self.assertNotEqual(helpers.run([TOOL, "cost", "alice", "nosuch"], env=self.env).returncode, 0)
+        self.assertNotEqual(helpers.run([TOOL, "cost", "alice", "suno", "more"], env=self.env).returncode, 0)
+
+    def test_the_table_is_complete(self):
+        table = costs.load_table("suno")
+        self.assertEqual((table["plan"]["song_credits"], table["plan"]["downloads"], table["plan"]["usd_per_month"]), (2500, 20, 10))
+        self.assertEqual(costs.price_of(table, "audio-stems-create", {"mode": "two"}), (10, 0))
+        self.assertEqual(costs.price_of(table, "audio-download", {"confirm": True}), (0, 1))
+        self.assertIsNone(costs.price_of(table, "audio-covers-create", {}))
 
 
 class HookTests(unittest.TestCase):

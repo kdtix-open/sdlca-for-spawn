@@ -5,6 +5,7 @@
 usage: sdlca-audit settings                       print the "hooks" block to merge into the agent's settings file (nothing is edited)
        sdlca-audit report <account> [--since <hours>] [--json]   what the agent really used: tools, extension tools, programs, hosts
        sdlca-audit suggest <account> [--since <hours>]           candidate allow rules for exactly that, broad ones flagged
+       sdlca-audit cost <account> [server] [--since <hours>] [--json]   an estimate of the song credits and downloads an extension's calls spent (default server: suno)
        sdlca-audit hook                           what Claude Code runs around each tool call (reads its JSON on stdin; never prints, always exits 0)
 
 The hook writes one line of JSON per tool call (before it: "attempt", after it: "done") to ~/.sdlca/spawn/accounts/<account>/audit.jsonl (mode 0600,
@@ -21,9 +22,10 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
 import audit  # noqa: E402
+import costs  # noqa: E402
 import home as kit_home  # noqa: E402
 
-USAGE = "usage: sdlca-audit settings | report <account> [--since <hours>] [--json] | suggest <account> [--since <hours>] | hook   (try --help)"
+USAGE = "usage: sdlca-audit settings | report <account> [--since <hours>] [--json] | suggest <account> [--since <hours>] | cost <account> [server] [--since <hours>] [--json] | hook   (try --help)"
 
 
 def die(message):
@@ -41,8 +43,8 @@ def folder_of(account):
 
 
 def parse(args):
-    """(account, hours, as_json) from `<account> [--since <hours>] [--json]`."""
-    account, hours, as_json, index = None, 24, False, 0
+    """(account, hours, as_json, rest) from `<account> [server] [--since <hours>] [--json]`; `rest` is the words after the account."""
+    account, hours, as_json, index, rest = None, 24, False, 0, []
     while index < len(args):
         arg = args[index]
         if arg == "--json":
@@ -53,14 +55,16 @@ def parse(args):
             if not value.isdigit() or not 0 <= int(value) <= 24 * 365:
                 die("--since takes a whole number of hours (0 means all time)")
             hours = int(value)
-        elif arg.startswith("-") or account is not None:
+        elif arg.startswith("-"):
             die(USAGE)
+        elif account is not None:
+            rest.append(arg)
         else:
             account = arg
         index += 1
     if account is None:
         die(USAGE)
-    return account, hours, as_json
+    return account, hours, as_json, rest
 
 
 def main(argv):
@@ -74,12 +78,25 @@ def main(argv):
     if command == "settings":
         sys.stdout.write(audit.settings_snippet("%s hook" % os.path.abspath(__file__)) + "\n")
         return 0
-    if command not in ("report", "suggest"):
+    if command not in ("report", "suggest", "cost"):
         die(USAGE)
     if os.environ.get("SDLCA_TURN_ACCOUNT"):
         die("%s is for the person who runs the kit, not for an agent turn" % command)
-    account, hours, as_json = parse(argv[2:])
+    account, hours, as_json, rest = parse(argv[2:])
+    if rest and not (command == "cost" and len(rest) == 1):
+        die(USAGE)
     records = audit.load(folder_of(account), int((time.time() - hours * 3600) * 1000) if hours else 0)
+    if command == "cost":
+        server = rest[0] if rest else "suno"
+        if not kit_home.ACCOUNT_RE.match(server) or not os.path.isfile(os.path.join(costs.ROOT, "templates", "extensions", server, "costs.json")):
+            die("no price table for %r (templates/extensions/<name>/costs.json)" % server[:40])
+        report = costs.estimate(records, server, costs.load_table(server))
+        if as_json:
+            import json
+            sys.stdout.write(json.dumps(report, indent=2) + "\n")
+        else:
+            sys.stdout.write(costs.render(report, hours) + "\n")
+        return 0
     summary = audit.summarize(records)
     if command == "suggest":
         sys.stdout.write(audit.suggest(summary) + "\n")
